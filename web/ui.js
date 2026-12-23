@@ -65,7 +65,7 @@
   const ids = g => g === '*' ? E.lights.map(l => l.id) : (E.p.groups.find(x => x.id === g) || { ids: [] }).ids;
 
   function panel() {
-    const p = picked(), wide = innerWidth >= 820, here = view === 'lights' || view === 'plot' || wide; $('#panel').hidden = !p.length || !here; $('#idle').hidden = !!p.length || !here || (!wide && !E.lights.length); fills(); if (!p.length) return;
+    const p = picked(), wide = innerWidth >= 820, here = view === 'lights' || view === 'plot' || wide; $('#panel').hidden = !p.length || !here; $('#idle').hidden = (!!p.length && !wide) || !here || !E.lights.length; $('#idle').classList.toggle('dock', wide && !!p.length); const nx = E.p.scenes[E.p.at + 1]; $('#nx').hidden = !wide || view === 'scenes' || !nx; if (nx) $('#nx').innerHTML = `다음 씬<small>${esc(nx.name)}</small>`; fills(); if (!p.length) return;
     const w = p.filter(l => l.cct), c = p.filter(l => l.color), f = E.values[p[0].id]; let t = tab || (f.fx ? 'fx' : f.mode); if (t === 'hsi' && !c.length) t = 'cct'; if (t === 'cct' && !w.length) t = 'fx';
     $('#who strong').textContent = p.length === 1 ? p[0].name : `${p[0].name} 외 ${p.length - 1}대`;
     for (const b of $$('#tabs button')) { b.setAttribute('aria-pressed', b.dataset.tab === t); b.disabled = b.dataset.tab === 'cct' ? !w.length : b.dataset.tab === 'hsi' ? !c.length : false; }
@@ -140,7 +140,7 @@
     const over = E.power().filter(c => c.level === 'over').length, warn = E.power().filter(c => c.level === 'warn').length, row = (k, n, v) => `<button data-do="${k}"><span>${n}</span><small>${v || ''}</small></button>`;
     $('#v-tools').innerHTML = `<div class="list">${row('discover', '조명 추가')}${row('manage', '조명 관리', E.lights.length + '대')}${row('power', '전력', over ? '<b class="danger">용량 초과</b>' : warn ? '주의' : '여유')}</div>
       <div class="list">${row('projects', '프로젝트', esc(E.p.name))}${row('ab', 'A/B 비교')}${E.p.takes.length ? row('report', '기록 내보내기') : ''}${row('backup', '백업과 기기 옮기기')}</div>
-      <div class="list">${row('lock', '화면 잠금')}${row('night', '암부 화면', E.settings.night ? '켜짐' : '꺼짐')}${row('prefs', '고급 설정')}${row('help', '처음 연결하는 방법')}</div>`;
+      <div class="list">${row('lock', '화면 잠금')}${row('night', '암부 화면', E.settings.night ? '켜짐' : '꺼짐')}${row('prefs', '고급 설정')}${innerWidth >= 820 ? row('shortcuts', '키보드 단축키') : ''}${row('help', '처음 연결하는 방법')}</div>`;
   }
   function power() {
     dialog(`<h2>전력</h2>` + E.power().map(c => `<div class="circ ${c.level}"><h3><span>${esc(c.name)}</span><button data-c="${esc(c.id)}">편집</button></h3><div class="m"><i style="width:${Math.min(100, c.max / c.cap * 100)}%"></i><em></em></div><p>${c.level === 'over' ? `차단기 용량을 ${kw(c.max - c.cap)} 넘습니다. 조명을 다른 회로로 옮기세요.` : c.level === 'warn' ? '80%를 넘었습니다. 오래 켜 두면 차단기가 내려갈 수 있습니다.' : `80%까지 ${kw(c.safe - c.max)} 여유`}</p><small>최대 ${kw(c.max)} / ${kw(c.cap)} · 조명 ${c.lights.length}대</small></div>`).join('') + `<p>모든 조명을 최대로 켰을 때 기준입니다. 조명의 회로는 조명 관리에서 바꿉니다.</p><div class="act"><button data-x="new">회로 추가</button><button data-close>닫기</button></div>`);
@@ -250,7 +250,7 @@
     place: () => { const u = E.lights.filter(l => !E.p.plot.pos[l.id]); u.forEach((l, i) => run({ t: 'plot.light', id: l.id, x: .12 + .19 * (i % 5), y: .12 + .14 * Math.floor(i / 5), r: 90 }, true)); draw(); },
     scene: () => form('씬 저장', field('q-name', '이름', '씬 ' + (E.p.scenes.length + 1)) + fadeSel(0), () => run({ t: 'scene.save', name: $('#q-name').value, fade: $('#q-fade').value })),
     report: () => give('조명 기록', `${E.p.name.replace(/[^\p{L}\p{N} _-]/gu, '')}-조명기록-${today()}.txt`, E.report()), circ: () => editCircuit(), night: () => run({ t: 'settings', v: { night: !E.settings.night } }), fxmode: () => run({ t: 'settings', v: { builtinFx: !E.settings.builtinFx } }),
-    speed: () => { const o = ['safe', 'normal', 'fast']; run({ t: 'settings', v: { speed: o[(o.indexOf(E.settings.speed) + 1) % 3] } }); }, manage, projects, backup, help, power, ab, prefs, discover, lock: () => lock(),
+    speed: () => { const o = ['safe', 'normal', 'fast']; run({ t: 'settings', v: { speed: o[(o.indexOf(E.settings.speed) + 1) % 3] } }); }, manage, projects, backup, help, power, shortcuts, ab, prefs, discover, lock: () => lock(),
     okt: () => { okTake = !okTake; drawLog(); }, rec: () => { const s = { ...E.p.slate }; if (run({ t: 'take.save', ok: okTake })) { okTake = false; drawLog(); BR.haptic('success'); toast(`S${s.scene} · C${s.cut} · T${s.take} 기록했습니다.`); } }
   };
   function go(v) { if (innerWidth < 820 && view !== v) $('#panel').classList.toggle('mini', v === 'plot' || innerHeight < 700); view = v; draw(); $('#v-' + view).scrollTop = 0; }
@@ -273,6 +273,21 @@
       else if (b.id === 'black') { BR.haptic('heavy'); run({ t: 'blackout', v: !E.blackout }); } else if (b.id === 'undo') run({ t: 'undo' }); else if (b.id === 'clear') { sel.clear(); pick = null; tab = null; draw(); } else if (b.id === 'fold') $('#panel').classList.toggle('mini'); else if (b.id === 'etc') etc(); else if (b.id === 'add') discover(); else if (b.id === 'link') { const no = manual(); no.length ? menu('조명 연결', no.map(k => [BRANDS[k].label + ' 조명 고르기', () => reach(k)])) : manage(); } else if (b.id === 'proj') projects(); else if (b.id === 'map') go(view === 'plot' ? 'lights' : 'plot');
     });
   }
+  // 아이패드 키보드: 스페이스 다음 씬, ← 이전 씬, ↑↓ 밝기, B 소등, 1~9 씬, Esc 선택 해제, ⌘Z 되돌리기, ⌘A 전체 선택
+  function keys() {
+    document.addEventListener('keydown', e => {
+      if (!E || D.open || !$('#shield').hidden || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== 'range') return;
+      const k = e.key, cmd = e.metaKey || e.ctrlKey; let hit = true;
+      if (cmd && k.toLowerCase() === 'z') run({ t: 'undo' }); else if (cmd && k.toLowerCase() === 'a') { sel = new Set(ids('*')); tab = null; draw(); }
+      else if (cmd || e.altKey) hit = false;
+      else if (k === ' ' || k === 'ArrowRight') { if (!e.repeat) { tab = null; run({ t: 'cue', by: 1 }); } } else if (k === 'ArrowLeft') { if (!e.repeat) { tab = null; run({ t: 'cue', by: -1 }); } }
+      else if ((k === 'ArrowUp' || k === 'ArrowDown') && sel.size) { const b = ints(), top = ratio && sel.size > 1 ? Math.max(...Object.values(b)) : Object.values(b).reduce((a, x) => a + x, 0) / sel.size; change('int', Math.min(100, Math.max(0, Math.round(top) + (k === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1))), !e.repeat, b); }
+      else if (e.code === 'KeyB') { if (!e.repeat) run({ t: 'blackout', v: !E.blackout }); } else if (k === 'Escape') { sel.clear(); tab = null; draw(); }
+      else if (/^[1-9]$/.test(k) && E.p.scenes[k - 1]) { if (!e.repeat) { tab = null; run({ t: 'scene.go', id: E.p.scenes[k - 1].id }); } } else hit = false;
+      if (hit) { e.preventDefault(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); }
+    });
+  }
+  function shortcuts() { dialog(`<h2>키보드 단축키</h2>${[['스페이스 또는 →', '다음 씬'], ['←', '이전 씬'], ['1 ~ 9', '해당 순서의 씬'], ['↑ ↓', '밝기 1%씩 (Shift와 함께 10%)'], ['B', '전체 소등, 다시 켜기'], ['Esc', '선택 해제'], ['⌘A', '모든 조명 선택'], ['⌘Z', '되돌리기']].map(([a, b]) => `<div class="li"><div>${b}</div><b>${a}</b></div>`).join('')}<div class="act"><button class="go" data-close>닫기</button></div>`); }
   function lock() { const s = $('#shield'), b = s.querySelector('button'); s.hidden = false; let t0 = 0, r; const step = () => { const p = Math.min(1, (now() - t0) / 900); b.style.setProperty('--p', p * 100 + '%'); if (p >= 1) { s.hidden = true; b.style.setProperty('--p', '0%'); BR.haptic('success'); } else r = requestAnimationFrame(step); }; b.onpointerdown = () => { t0 = now(); step(); }; b.onpointerup = b.onpointercancel = b.onpointerleave = () => { cancelAnimationFrame(r); b.style.setProperty('--p', '0%'); }; }
 
   // ── 시작 ──
@@ -284,7 +299,7 @@
   }
   $('#undo').innerHTML = ic('undo'); $('#map').innerHTML = ic('plot'); $('#etc').innerHTML = ic('more'); $('#clear').innerHTML = ic('x'); $('#nav').innerHTML = [['lights', '조명'], ['scenes', '씬'], ['log', '기록'], ['tools', '더보기']].map(([k, n]) => `<button data-v="${k}">${ic(k === 'tools' ? 'more' : k)}<span>${n}</span></button>`).join('');
   if (innerHeight < 700 && innerWidth < 820) $('#panel').classList.add('mini');
-  sliders(); clicks(); plotEvents(); addEventListener('resize', () => E && (panel(), paint())); for (const v of ['pagehide', 'visibilitychange']) addEventListener(v, () => { if (dirty) store(); }); BR.on('background', () => { if (dirty) store(); });
+  sliders(); keys(); clicks(); plotEvents(); addEventListener('resize', () => E && (panel(), paint())); for (const v of ['pagehide', 'visibilitychange']) addEventListener(v, () => { if (dirty) store(); }); BR.on('background', () => { if (dirty) store(); });
   BR.load().then(s => start(s || (BR.real ? null : sample()))).then(() => { if (!BR.real && E.light('n1')) { sel = new Set(['n1', 'n2'].filter(i => E.light(i))); draw(); } }).catch(e => {
     // 저장 내용을 읽지 못했을 때 빈 상태로 시작하면 조명 키를 덮어쓰므로 멈추고 알립니다.
     D.dataset.hold = 1; D.innerHTML = '<h2>저장된 내용을 열 수 없습니다</h2><p>조명 키를 지키기 위해 아무것도 바꾸지 않았습니다. 앱을 완전히 닫았다가 다시 열어 보세요.</p><p id="q-why"></p>'; $('#q-why').textContent = e.message; D.showModal();
