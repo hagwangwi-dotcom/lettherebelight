@@ -1,3 +1,5 @@
 node_modules/
 shots/
 test/app.html
+web/app.html
+web/app.json

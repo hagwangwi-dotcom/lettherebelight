@@ -54,6 +54,9 @@
     load: async () => { if (port) return JSON.parse(await call('load', {}) || 'null'); if (web) return JSON.parse(localStorage.getItem(KEY)); try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } },
     save: async s => { if (port) return call('save', { text: s }); if (web) return localStorage.setItem(KEY, s); try { localStorage.setItem(KEY, s); } catch {} },
     share: (name, text) => port ? call('share', { name, text }) : Promise.reject(new Error('여기서는 공유 대신 복사를 쓰세요.')),
+    // 앱에서만: 자동 업데이트. 화면이 끝까지 열렸다고 알려야 이 버전을 계속 씁니다.
+    ready: () => { if (port) call('page.ready', {}).catch(() => {}); },
+    update: port ? { state: () => call('update.state', {}), check: () => call('update.check', {}), apply: () => call('update.apply', {}) } : null,
     haptic: k => { if (port) call('haptic', { kind: k || 'light' }).catch(() => {}); }
   };
 })(typeof self !== 'undefined' ? self : this);

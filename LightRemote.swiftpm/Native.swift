@@ -1,4 +1,5 @@
 import CoreBluetooth
+import CryptoKit
 import UIKit
 import WebKit
 
@@ -12,6 +13,24 @@ final class Native: NSObject, WKScriptMessageHandler, WKNavigationDelegate, CBCe
     private var links: [String: Link] = [:]
     private var wantsScan = false
     private var stateCalls: [Int] = []
+
+    /// 화면이 쓰는 기능의 판 번호. 요청(op)을 더하거나 바꾸면 여기와 tools/build.py의 API를 함께 올립니다.
+    static let api = 2
+    private static let updates = URL(string: "https://hagwangwi-dotcom.github.io/lettherebelight/")!
+    private lazy var store = UpdateStore(
+        folder: ((try? folder()) ?? FileManager.default.temporaryDirectory).appendingPathComponent("update"),
+        api: Self.api,
+        embeddedBuild: WebContent.build,
+        embedded: { Data(base64Encoded: WebContent.base64, options: .ignoreUnknownCharacters) ?? Data() },
+        hash: { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() }
+    )
+    private var page: UpdateStore.Page?
+    private var ready = false
+    private var loads = 0
+    private var checking = false
+    private var lastCheck = Date.distantPast
+    private var needsNewApp = false
+    private var avoid: Int? // 이번 실행에서 열리지 않은 버전
 
     private static let services = ["1827", "1828", "FFF0"].map { CBUUID(string: $0) }
 
@@ -32,13 +51,107 @@ final class Native: NSObject, WKScriptMessageHandler, WKNavigationDelegate, CBCe
 
     // MARK: 화면
 
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(becameActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    /// 켤 때 고른 버전은 앱을 닫거나 사용자가 적용을 누를 때까지 바꾸지 않습니다.
     func loadPage() {
-        let data = Data(base64Encoded: WebContent.base64, options: .ignoreUnknownCharacters) ?? Data()
-        web?.loadHTMLString(String(decoding: data, as: UTF8.self), baseURL: nil)
+        let current = page ?? store.choose(except: avoid)
+        page = current
+        ready = false
+        loads += 1
+        if current.downloaded {
+            store.failed(current.build)
+            watch(loads)
+        }
+        web?.loadHTMLString(String(decoding: current.html, as: UTF8.self), baseURL: nil)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         for id in Array(links.keys) { drop(id) }
+        if !ready { leavePage() }
+        loadPage()
+    }
+
+    // MARK: 자동 업데이트. 새 화면은 뒤에서 받아 두기만 하고, 다음에 앱을 켤 때 씁니다.
+
+    /// 받은 화면이 15초 안에 열리지 않으면 이전 버전으로 돌아갑니다.
+    private func watch(_ load: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, self.loads == load, !self.ready else { return }
+            guard UIApplication.shared.applicationState == .active else { return self.watch(load) }
+            for id in Array(self.links.keys) { self.drop(id) }
+            self.leavePage()
+            self.loadPage()
+        }
+    }
+
+    private func leavePage() {
+        guard let bad = page, bad.downloaded else { return }
+        avoid = bad.build
+        page = store.choose(except: avoid)
+    }
+
+    private func pageReady() {
+        guard !ready else { return }
+        ready = true
+        if let page, page.downloaded { store.opened(page.build) }
+    }
+
+    @objc private func becameActive() {
+        if ready { check(call: nil) }
+    }
+
+    private func updateState(offline: Bool = false) -> [String: Any] {
+        let current = page?.build ?? WebContent.build, next = store.choose(except: avoid).build
+        let state = next > current ? "ready" : needsNewApp ? "app" : offline ? "offline" : "current"
+        return ["build": current, "next": next, "state": state]
+    }
+
+    private func check(call: Int?) {
+        let load = loads
+        if call == nil, checking || Date().timeIntervalSince(lastCheck) < 600 { return }
+        checking = true
+        Task { [weak self] in
+            var offline = false
+            do { try await self?.fetchUpdate() } catch { offline = true }
+            guard let self else { return }
+            self.checking = false
+            if !offline { self.lastCheck = Date() }
+            // 그사이 화면을 새로 열었으면 이전 화면의 요청 번호이므로 답하지 않습니다.
+            guard self.loads == load else { return }
+            if call != nil { self.done(call, self.updateState(offline: offline)) } else { self.event("update", self.updateState(offline: offline)) }
+        }
+    }
+
+    private func fetchUpdate() async throws {
+        let info = try JSONDecoder().decode(UpdateStore.Manifest.self, from: try await get("app.json", query: "t=\(Int(Date().timeIntervalSince1970))"))
+        switch store.decide(info) {
+        case .none: needsNewApp = false
+        case .needsNewApp: needsNewApp = true
+        case .download:
+            needsNewApp = false
+            let html = try await get("app.html", query: "b=\(info.build)")
+            guard store.install(html, info) else { throw URLError(.cannotDecodeContentData) }
+        }
+    }
+
+    private func get(_ name: String, query: String) async throws -> Data {
+        guard let url = URL(string: "\(name)?\(query)", relativeTo: Self.updates) else { throw URLError(.badURL) }
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return data
+    }
+
+    private func applyUpdate() {
+        for id in Array(links.keys) { drop(id) }
+        wantsScan = false
+        scan()
+        stateCalls = []
+        page = nil
         loadPage()
     }
 
@@ -70,6 +183,10 @@ final class Native: NSObject, WKScriptMessageHandler, WKNavigationDelegate, CBCe
         case "load": load(id)
         case "save": save(m["text"] as? String ?? "", call: id)
         case "share": share(name: m["name"] as? String ?? "기록.txt", text: m["text"] as? String ?? "", call: id)
+        case "page.ready": pageReady(); done(id); check(call: nil)
+        case "update.state": done(id, updateState())
+        case "update.check": check(call: id)
+        case "update.apply": done(id); applyUpdate()
         case "haptic": haptic(m["kind"] as? String ?? "light"); done(id)
         default: done(id, error: "지원하지 않는 기능입니다: \(op)")
         }
@@ -293,6 +410,7 @@ final class Native: NSObject, WKScriptMessageHandler, WKNavigationDelegate, CBCe
                 if url == main { try? data.write(to: spare, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
                 return done(id, String(decoding: data, as: UTF8.self))
             }
+            pageReady() // 저장 파일 문제이지 화면 버전의 문제가 아닙니다.
             done(id, error: "저장 파일이 손상되었습니다.")
         } catch {
             done(id, error: error.localizedDescription)

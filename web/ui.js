@@ -11,7 +11,7 @@
   let E, hub, out = {}, view = 'lights', sel = new Set(), tab = null, ratio = false, active = null, dirty = false, saveT, toastT, shape = '', pick = null, last = 0, gelOn = false, okTake = false;
 
   const toast = m => { const t = $('#toast'); t.textContent = m; try { t.hidePopover(); } catch {} t.showPopover(); clearTimeout(toastT); toastT = setTimeout(() => t.hidePopover(), 3200); };
-  const store = () => { clearTimeout(saveT); saveT = null; dirty = false; BR.save(JSON.stringify({ ...E.save(), networks: hub ? hub.nets : null })).catch(() => toast('저장하지 못했습니다. 기기 저장 공간을 확인하세요.')); };
+  const store = () => { clearTimeout(saveT); saveT = null; dirty = false; return BR.save(JSON.stringify({ ...E.save(), networks: hub ? hub.nets : null })).catch(() => toast('저장하지 못했습니다. 기기 저장 공간을 확인하세요.')); };
   const later = () => { dirty = true; if (!saveT) saveT = setTimeout(store, 500); };
   const run = (c, quiet) => { try { E.do(c, now()); later(); if (!quiet) draw(); return true; } catch (e) { toast(e.message); return false; } };
   const picked = () => E.lights.filter(l => sel.has(l.id));
@@ -136,11 +136,20 @@
 
   // ── 도구 ──
   const kw = n => n >= 1000 ? (n / 1000).toFixed(2).replace(/0$/, '') + 'kW' : n + 'W';
+  // ── 버전과 업데이트 ──
+  const BUILD = document.querySelector('meta[name=build]').content; let news = null;
+  function version() {
+    const show = (u, wait) => { news = u || news; const s = news && news.state, m = wait ? '새 버전을 확인하고 있습니다…' : !BR.update ? '이 화면은 인터넷에 연결된 상태로 다시 열면 최신 버전이 됩니다.' : s === 'ready' ? `새 버전을 받아 두었습니다(버전 ${news.next}). 다음에 앱을 켤 때 저절로 적용됩니다. 지금 적용하면 조명과 잠시 끊겼다가 다시 연결됩니다.` : s === 'app' ? '새 버전을 쓰려면 앱 파일을 새로 받아 Swift Playgrounds에서 열어야 합니다. 그 전까지는 지금 버전을 그대로 쓸 수 있습니다.' : s === 'offline' ? '새 버전을 확인하지 못했습니다. 인터넷 연결을 확인하세요. 지금 버전은 그대로 쓸 수 있습니다.' : '최신 버전입니다.';
+      dialog(`<h2>버전 ${esc(BUILD)}</h2><p id="q-news">${m}</p><div class="act">${!wait && BR.update ? s === 'ready' ? '<button class="go" id="q-apply">지금 적용</button>' : '<button id="q-check">다시 확인</button>' : ''}<button data-close>닫기</button></div>`);
+      const a = $('#q-apply'), c = $('#q-check'); if (a) a.onclick = async () => { a.disabled = true; await store(); BR.update.apply().catch(e => toast(e.message)); }; if (c) c.onclick = look; };
+    const look = () => { show(null, true); const open = $('#q-news'); BR.update.check().catch(() => ({ state: 'offline' })).then(u => { if (D.open && open.isConnected) show(u); }); };
+    BR.update && !(news && news.state === 'ready') ? look() : show();
+  }
   function drawTools() {
     const over = E.power().filter(c => c.level === 'over').length, warn = E.power().filter(c => c.level === 'warn').length, row = (k, n, v) => `<button data-do="${k}"><span>${n}</span><small>${v || ''}</small></button>`;
     $('#v-tools').innerHTML = `<div class="list">${row('discover', '조명 추가')}${row('manage', '조명 관리', E.lights.length + '대')}${row('power', '전력', over ? '<b class="danger">용량 초과</b>' : warn ? '주의' : '여유')}</div>
       <div class="list">${row('projects', '프로젝트', esc(E.p.name))}${row('ab', 'A/B 비교')}${E.p.takes.length ? row('report', '기록 내보내기') : ''}${row('backup', '백업과 기기 옮기기')}</div>
-      <div class="list">${row('lock', '화면 잠금')}${row('night', '암부 화면', E.settings.night ? '켜짐' : '꺼짐')}${row('prefs', '고급 설정')}${innerWidth >= 820 ? row('shortcuts', '키보드 단축키') : ''}${row('help', '처음 연결하는 방법')}</div>`;
+      <div class="list">${row('lock', '화면 잠금')}${row('night', '암부 화면', E.settings.night ? '켜짐' : '꺼짐')}${row('prefs', '고급 설정')}${innerWidth >= 820 ? row('shortcuts', '키보드 단축키') : ''}${row('help', '처음 연결하는 방법')}${row('version', '버전', news && news.state === 'ready' ? '<b>새 버전 있음</b>' : esc(BUILD))}</div>`;
   }
   function power() {
     dialog(`<h2>전력</h2>` + E.power().map(c => `<div class="circ ${c.level}"><h3><span>${esc(c.name)}</span><button data-c="${esc(c.id)}">편집</button></h3><div class="m"><i style="width:${Math.min(100, c.max / c.cap * 100)}%"></i><em></em></div><p>${c.level === 'over' ? `차단기 용량을 ${kw(c.max - c.cap)} 넘습니다. 조명을 다른 회로로 옮기세요.` : c.level === 'warn' ? '80%를 넘었습니다. 오래 켜 두면 차단기가 내려갈 수 있습니다.' : `80%까지 ${kw(c.safe - c.max)} 여유`}</p><small>최대 ${kw(c.max)} / ${kw(c.cap)} · 조명 ${c.lights.length}대</small></div>`).join('') + `<p>모든 조명을 최대로 켰을 때 기준입니다. 조명의 회로는 조명 관리에서 바꿉니다.</p><div class="act"><button data-x="new">회로 추가</button><button data-close>닫기</button></div>`);
@@ -250,7 +259,7 @@
     place: () => { const u = E.lights.filter(l => !E.p.plot.pos[l.id]); u.forEach((l, i) => run({ t: 'plot.light', id: l.id, x: .12 + .19 * (i % 5), y: .12 + .14 * Math.floor(i / 5), r: 90 }, true)); draw(); },
     scene: () => form('씬 저장', field('q-name', '이름', '씬 ' + (E.p.scenes.length + 1)) + fadeSel(0), () => run({ t: 'scene.save', name: $('#q-name').value, fade: $('#q-fade').value })),
     report: () => give('조명 기록', `${E.p.name.replace(/[^\p{L}\p{N} _-]/gu, '')}-조명기록-${today()}.txt`, E.report()), circ: () => editCircuit(), night: () => run({ t: 'settings', v: { night: !E.settings.night } }), fxmode: () => run({ t: 'settings', v: { builtinFx: !E.settings.builtinFx } }),
-    speed: () => { const o = ['safe', 'normal', 'fast']; run({ t: 'settings', v: { speed: o[(o.indexOf(E.settings.speed) + 1) % 3] } }); }, manage, projects, backup, help, power, shortcuts, ab, prefs, discover, lock: () => lock(),
+    speed: () => { const o = ['safe', 'normal', 'fast']; run({ t: 'settings', v: { speed: o[(o.indexOf(E.settings.speed) + 1) % 3] } }); }, manage, projects, backup, help, version, power, shortcuts, ab, prefs, discover, lock: () => lock(),
     okt: () => { okTake = !okTake; drawLog(); }, rec: () => { const s = { ...E.p.slate }; if (run({ t: 'take.save', ok: okTake })) { okTake = false; drawLog(); BR.haptic('success'); toast(`S${s.scene} · C${s.cut} · T${s.take} 기록했습니다.`); } }
   };
   function go(v) { if (innerWidth < 820 && view !== v) $('#panel').classList.toggle('mini', v === 'plot' || innerHeight < 700); view = v; draw(); $('#v-' + view).scrollTop = 0; }
@@ -299,8 +308,8 @@
   }
   $('#undo').innerHTML = ic('undo'); $('#map').innerHTML = ic('plot'); $('#etc').innerHTML = ic('more'); $('#clear').innerHTML = ic('x'); $('#nav').innerHTML = [['lights', '조명'], ['scenes', '씬'], ['log', '기록'], ['tools', '더보기']].map(([k, n]) => `<button data-v="${k}">${ic(k === 'tools' ? 'more' : k)}<span>${n}</span></button>`).join('');
   if (innerHeight < 700 && innerWidth < 820) $('#panel').classList.add('mini');
-  sliders(); keys(); clicks(); plotEvents(); addEventListener('resize', () => E && (panel(), paint())); for (const v of ['pagehide', 'visibilitychange']) addEventListener(v, () => { if (dirty) store(); }); BR.on('background', () => { if (dirty) store(); });
-  BR.load().then(s => start(s || (BR.real ? null : sample()))).then(() => { if (!BR.real && E.light('n1')) { sel = new Set(['n1', 'n2'].filter(i => E.light(i))); draw(); } }).catch(e => {
+  sliders(); keys(); clicks(); plotEvents(); addEventListener('resize', () => E && (panel(), paint())); for (const v of ['pagehide', 'visibilitychange']) addEventListener(v, () => { if (dirty) store(); }); BR.on('update', u => { news = u; if (view === 'tools') drawTools(); }); BR.on('background', () => { if (dirty) store(); });
+  BR.load().then(s => start(s || (BR.real ? null : sample()))).then(() => { if (!BR.real && E.light('n1')) { sel = new Set(['n1', 'n2'].filter(i => E.light(i))); draw(); } BR.ready(); }).catch(e => {
     // 저장 내용을 읽지 못했을 때 빈 상태로 시작하면 조명 키를 덮어쓰므로 멈추고 알립니다.
     D.dataset.hold = 1; D.innerHTML = '<h2>저장된 내용을 열 수 없습니다</h2><p>조명 키를 지키기 위해 아무것도 바꾸지 않았습니다. 앱을 완전히 닫았다가 다시 열어 보세요.</p><p id="q-why"></p>'; $('#q-why').textContent = e.message; D.showModal();
   });
