@@ -50,6 +50,6 @@ let n = 0, bad = 0; const ok = (m, c, x) => { c ? n++ : (bad++, console.log('FAI
   await more('lock'); const sh = await p.locator('#shield button').boundingBox(); await p.mouse.click(sh.x + 50, sh.y + 50); ok('짧게 눌러선 안 풀림', await p.isVisible('#shield')); await p.mouse.move(sh.x + 50, sh.y + 50); await p.mouse.down(); await W(1100); await p.mouse.up(); ok('길게 눌러 잠금 해제', !(await p.isVisible('#shield')));
   await W(700); await p.reload(); await p.waitForSelector('.tile'); ok('다시 열어도 유지', await p.textContent('#proj') === '광고 촬영');
   // 연결 상태 표시
-  await E(() => LRWorld.radio(false)); await W(200); ok('블루투스 꺼짐 표시', /꺼져/.test(await p.textContent('#link'))); await E(() => LRWorld.radio(true)); await W(1500); ok('복구 표시', !/꺼져|연결 중/.test(await p.textContent('#link')), await p.textContent('#link'));
+  await E(() => LRWorld.radio(false)); await W(200); ok('블루투스 꺼짐 표시', /꺼져/.test(await p.textContent('#link'))); await E(() => LRWorld.radio(true)); await p.waitForFunction(() => !/꺼져|연결 중/.test(document.querySelector('#link').textContent), null, { timeout: 6000 }).catch(() => {}); ok('복구 표시', !/꺼져|연결 중/.test(await p.textContent('#link')), await p.textContent('#link'));
   ok('가상 조명이 받은 잘못된 명령', !(await E(() => LRWorld.errors.length))); ok('화면 오류', !errs.length, errs); console.log(`화면 시험 ${n}개 통과, ${bad}개 실패`); await b.close(); srv.close(); process.exit(bad ? 1 : 0);
 })().catch(e => { console.error('중단:', e.message.split('\n').slice(0, 4).join(' | '), '통과', n); process.exit(1); });

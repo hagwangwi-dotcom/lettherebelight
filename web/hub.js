@@ -119,7 +119,7 @@
       this.nets = opts.networks || {}; for (const b in BRANDS) if (!this.nets[b]) this.nets[b] = Mesh.create();
       this.links = {}; for (const b in BRANDS) this.links[b] = new Link(this, b, this.nets[b]);
       this.seen = new Map(); this.power = 'unknown'; this.count = 0; this.scanning = false; this.discover = false; this.pairing = false; this.last = null;
-      bt.on('state', s => { this.power = s; if (s !== 'on') for (const l of Object.values(this.links)) if (l.id) l.lost(); this.changed(); });
+      bt.on('state', s => { this.power = s; for (const l of Object.values(this.links)) if (s === 'on') { l.fails = 0; l.retryAt = 0; } else if (l.id) l.lost(); this.changed(); });
       bt.on('adv', a => this.onAdv(a));
       bt.on('notify', n => { for (const l of Object.values(this.links)) if (l.id === n.id && n.char !== 'fff1') l.onData(U(n.hex)); });
       bt.on('disconnect', d => { for (const l of Object.values(this.links)) if (l.id === d.id) l.lost(); });
