@@ -1,0 +1,214 @@
+// 엔진이 정한 값을 블루투스로 조명에 전달합니다. 제조사별로 네트워크와 연결을 따로 둡니다.
+(function (root) {
+  'use strict';
+  const node = typeof module !== 'undefined' && module.exports;
+  const C = node ? require('./crypto.js') : root.LRCrypto, M = node ? require('./mesh.js') : root.LRMesh, { BRANDS, MODELS } = node ? require('./brands.js') : root.LRBrands;
+  const { Mesh, split, joiner, provision, config, ALL } = M, U = C.unhex, H = C.hex;
+  const SPEED = { safe: { gap: 60, each: 250 }, normal: { gap: 35, each: 150 }, fast: { gap: 20, each: 90 } };
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+
+  class Link {
+    constructor(hub, brand, saved) {
+      this.hub = hub; this.brand = brand; this.codec = BRANDS[brand].codec; this.mesh = new Mesh(saved, () => hub.dirty());
+      this.state = 'idle'; this.id = null; this.sh = new Map(); this.health = new Map(); this.next = 0; this.busy = false; this.waiters = []; this.fails = 0; this.retryAt = 0; this.pollAt = 0; this.wasCut = false; this.pausing = false;
+      this.sync(); if (hub.engine) for (const l of this.lights) this.shadow(l);
+    }
+    get lights() { return this.hub.engine.lights.filter(l => l.brand === this.brand && l.node); }
+    sync() { this.mesh.devKeys.clear(); for (const l of this.lights) this.mesh.devKeys.set(l.node.addr, U(l.node.key)); }
+    shadow(l) { let s = this.sh.get(l.id); if (!s) { this.sh.set(l.id, s = { at: 0, settle: 0, ok: true, tries: 0 }); this.assume(l, s); } return s; }
+    set(state) { if (this.state !== state) { this.state = state; this.hub.changed(); } }
+
+    async attach(id, provisioning) {
+      const g = await this.hub.bt.connect(id); this.id = id; this.max = Math.max(20, g.max || 20);
+      if (g.chars.includes('fff2')) { // Nanlite 무선 모듈은 먼저 인사를 해야 명령을 받습니다.
+        if (g.chars.includes('fff1')) await this.hub.bt.notify(id, 'fff1');
+        await this.hub.bt.write(id, 'fff2', H(C.ascii('$FSCCMD001$\r\n'))); await wait(this.hub.fast ? 5 : 600);
+      }
+      const [rx, tx] = provisioning ? ['2adc', '2adb'] : ['2ade', '2add'];
+      if (!g.chars.includes(tx)) throw new Error('조명의 블루투스 서비스를 찾지 못했습니다.');
+      this.tx = tx; this.proof = false; this.join = joiner(); this.inbox = []; this.want = null; await this.hub.bt.notify(id, rx);
+    }
+    async raw(pdu) { const id = this.id; for (const p of split(pdu, this.max)) { if (this.id !== id || !id) throw new Error('조명과 연결이 끊겼습니다.'); await this.hub.bt.write(id, this.tx, H(p)); } }
+    async open(id) {
+      this.set('connecting');
+      try {
+        await this.attach(id, false); await this.raw(this.mesh.filter()); await wait(this.hub.fast ? 5 : 250);
+        if (this.id !== id) throw new Error('조명과 연결이 끊겼습니다.'); // 연결이 끝나기 전에 끊긴 경우
+        this.heard = this.hub.now();
+        // 사용자가 직접 고른 조명은 다른 사람의 것일 수 있어, 우리 네트워크의 응답이 오는지 확인합니다.
+        if (this.hub.bt.manual) { for (let i = 0; i < 40 && !this.proof; i++) await wait(this.hub.fast ? 10 : 100); if (this.id !== id) throw new Error('조명과 연결이 끊겼습니다.'); if (!this.proof) throw new Error('이 앱에 등록된 조명이 아니거나 응답이 없습니다.'); this.hub.bt.remember(this.brand, id); }
+        this.fails = 0; this.pollAt = 0; for (const h of this.health.values()) h.asked = 0; for (const s of this.sh.values()) if (!s.ok) s.settle = 1; this.set('ready');
+      } catch (e) { this.fails++; this.retryAt = this.hub.now() + Math.min(15000, 800 * 2 ** this.fails); await this.close(); this.set('idle'); throw e; }
+    }
+    async close() { const id = this.id; this.id = null; if (id) { try { await this.hub.bt.disconnect(id); } catch {} } }
+    lost() { this.id = null; if (this.want) { this.want.no(new Error('조명과 연결이 끊겼습니다. 가까이에서 다시 해보세요.')); this.want = null; } if (!this.pausing) { this.retryAt = this.hub.now() + 400; this.set('idle'); } }
+
+    async onData(bytes) {
+      this.heard = this.hub.now(); const pdu = this.join(bytes); if (!pdu) return;
+      if ((pdu[0] & 63) === 3) { if (this.want) { const w = this.want; this.want = null; w.ok(pdu); } else this.inbox.push(pdu); return; }
+      const r = this.mesh.receive(pdu); if (!r) return; this.proof = true;
+      if (r.reply) this.raw(r.reply).catch(() => {});
+      for (const w of [...this.waiters]) if (w.test(r)) { this.waiters.splice(this.waiters.indexOf(w), 1); w.ok(r); }
+      if (!r.msg || r.dev) return;
+      const l = this.lights.find(x => x.node.addr === r.src); if (!l) return;
+      const d = this.codec.decode(r.msg, l), h = this.healthOf(l); h.seen = this.hub.now(); h.miss = 0; h.ever = true; if (h.off) { h.off = false; this.hub.changed(); }
+      if (!d) return;
+      if (d.battery) { h.battery = d.battery; this.hub.changed(); }
+      const s = this.shadow(l), want = this.hub.engine.frame(this.hub.now())[l.id]; // 방금 누른 조작까지 포함한 최신 값과 비교
+      if (!d.mode) { if (!d.battery) s.ok = true; return; }
+      // 아직 보낼 것이 남았거나 방금 바꾼 조명이면, 늦게 도착한 옛 상태를 무시합니다.
+      if (this.hub.now() - s.at < 300 || s.settle || s.redo || this.codec.plan(l, want, s)) return;
+      if (!s.ok && !this.match(l, want, d) && s.tries++ < 5) { this.again(s); return; } // 명령이 유실됐으므로 다시 보냄
+      s.ok = true; if (this.hub.engine.adopt(l.id, d)) { this.assume(l, s); this.hub.changed(true); }
+    }
+    match(l, o, d) { return !o.on ? !d.on : d.on && Math.abs(d.int - o.int) < .11 && (o.mode === 'hsi' ? d.mode === 'hsi' && d.hue === o.hue && d.sat === o.sat : !l.cct || (d.mode === 'cct' && d.cct === o.cct)); }
+    again(s) { s.settle = 0; s.redo = { at: 0, wasFx: false, look: '' }; }
+    // 앱을 켠 직후에는 "이미 화면과 같은 상태"라고 보고 아무것도 보내지 않습니다. 앱을 열었다고 현장 조명이 바뀌면 안 되기 때문입니다.
+    assume(l, s) { const o = this.hub.engine.frame(this.hub.now())[l.id]; for (let i = 0; i < 8; i++) { const p = this.codec.plan(l, o, s); if (!p) break; Object.assign(s, p.set); } s.ok = true; s.settle = 0; s.redo = null; }
+    healthOf(l) { let h = this.health.get(l.id); if (!h) this.health.set(l.id, h = { seen: 0, miss: 0, off: false, ever: false }); return h; }
+    until(test, ms) { return new Promise((ok, no) => { const w = { test, ok }; this.waiters.push(w); setTimeout(() => { const i = this.waiters.indexOf(w); if (i >= 0) { this.waiters.splice(i, 1); no(new Error('조명이 응답하지 않습니다. 가까이에서 다시 해보세요.')); } }, ms); }); }
+
+    // 확인 응답이 필요한 설정 명령
+    async ask(addr, msg, key, op, ms) {
+      let err;
+      for (let t = 0; t < 4; t++) {
+        const got = this.until(r => r.msg && r.dev && r.src === addr && op.every((x, i) => r.msg[i] === x), ms || (this.hub.fast ? 150 : 2500)); got.catch(() => {});
+        const a = this.mesh.access(addr, msg, key); let block = 0;
+        if (a.n) { const w = { test: r => { if (r.ack && r.src === addr && r.zero === a.zero) block |= r.block; return false; } }; this.waiters.push(w); for (const p of a.pdus) await this.raw(p); for (let k = 0; k < 3; k++) { await wait(this.hub.fast ? 20 : 500); if (block === 2 ** (a.n + 1) - 1) break; for (let o = 0; o <= a.n; o++) if (!(block & (1 << o))) await this.raw(a.again(o)); } this.waiters.splice(this.waiters.indexOf(w), 1); }
+        else await this.raw(a.pdus[0]);
+        try { return (await got).msg; } catch (e) { err = e; }
+      }
+      throw err;
+    }
+
+    async step(out) {
+      const now = this.hub.now(), e = this.hub.engine, sp = SPEED[e.settings.speed] || SPEED.normal; if (this.busy || this.state !== 'ready') return;
+      // 연결된 것처럼 보이지만 실제로는 끊겼거나, 평소 응답하던 조명들이 모두 15초 넘게 조용하면 다시 연결합니다.
+      if (!this.id || (now - this.heard > 15000 && this.lights.some(l => this.healthOf(l).ever))) { await this.close(); this.lost(); return; }
+      const cut = e.blackout; if (cut && !this.wasCut) this.wide = 2; this.wasCut = cut;
+      if (now < this.next) return;
+      let job = null;
+      if (this.wide && cut) { this.wide--; job = { addr: ALL, msg: this.codec.off(), done: () => { for (const l of this.lights) Object.assign(this.shadow(l), { on: null, look: '', int: null, ok: false, tries: 0 }); } }; } // 전체 소등은 한 번에 모두에게. 받았는지 알 수 없으므로 뒤이어 한 대씩 확인합니다
+      if (!job) {
+        let best = null;
+        for (const l of this.lights) {
+          const s = this.shadow(l), o = out[l.id];
+          let p = this.codec.plan(l, o, s); const h = this.healthOf(l);
+          if (!p && s.settle && now >= s.settle) this.again(s);
+          if (!p && s.redo) { p = this.codec.plan(l, o, s.redo); if (!p) { s.redo = null; h.asked = 0; this.pollAt = Math.min(this.pollAt, now + 120); } else p = { ...p, redo: true }; }
+          if (!p || now - s.at < (p.urgent && !p.redo ? 30 : sp.each)) continue;
+          const score = (p.redo ? 1e12 : 0) + (p.urgent ? 0 : 1e11) + (h.off ? 5e11 : 0) + s.at; if (!best || score < best.score) best = { l, s, p, score };
+        }
+        if (best) job = { addr: best.l.node.addr, msg: best.p.msg, done: () => { const s = best.s; Object.assign(best.p.redo ? s.redo : s, best.p.set); s.at = this.hub.now(); if (!best.p.redo) { s.ok = false; s.tries = 0; s.redo = null; s.settle = e.phoneFx(best.l) ? 0 : s.at + 450; } } };
+        else if (now >= this.pollAt && this.lights.length) {
+          const due = x => (this.healthOf(x).asked || 0) - (this.shadow(x).ok || this.hub.engine.phoneFx(x) ? 0 : 5000), l = this.lights.reduce((a, b) => due(a) <= due(b) ? a : b), h = this.healthOf(l), power = this.codec.askPower && MODELS[l.model].battery && this.shadow(l).ok && !(h.turn = !h.turn);
+          this.pollAt = now + (this.lights.some(x => !this.healthOf(x).asked) ? 80 : this.lights.some(x => !this.shadow(x).ok && !this.hub.engine.phoneFx(x)) ? 250 : Math.max(400, 6000 / this.lights.length));
+          job = { addr: l.node.addr, msg: power ? this.codec.askPower() : this.codec.ask(), done: () => { h.asked = this.hub.now(); h.miss++; if (h.miss > 4 && h.ever && !h.off) { h.off = true; this.hub.changed(); } } };
+        }
+      }
+      if (!job) return;
+      this.busy = true; this.next = now + sp.gap;
+      try { await this.raw(this.mesh.access(job.addr, job.msg).pdus[0]); job.done(); this.hub.count++; } catch { /* 연결이 끊기면 lost()가 처리하고 다시 연결된 뒤 이어서 보냅니다 */ } finally { this.busy = false; }
+    }
+  }
+
+  class Hub {
+    // bt: 블루투스 어댑터, opts: { networks, onChange(값도바뀜), onSave, now, fast }
+    constructor(engine, bt, opts) {
+      Object.assign(this, { engine, bt, now: opts.now || Date.now, fast: !!opts.fast, onChange: opts.onChange || (() => {}), onSave: opts.onSave || (() => {}) });
+      this.nets = opts.networks || {}; for (const b in BRANDS) if (!this.nets[b]) this.nets[b] = Mesh.create();
+      this.links = {}; for (const b in BRANDS) this.links[b] = new Link(this, b, this.nets[b]);
+      this.seen = new Map(); this.power = 'unknown'; this.count = 0; this.scanning = false; this.discover = false; this.pairing = false; this.last = null;
+      bt.on('state', s => { this.power = s; if (s !== 'on') for (const l of Object.values(this.links)) if (l.id) l.lost(); this.changed(); });
+      bt.on('adv', a => this.onAdv(a));
+      bt.on('notify', n => { for (const l of Object.values(this.links)) if (l.id === n.id && n.char !== 'fff1') l.onData(U(n.hex)); });
+      bt.on('disconnect', d => { for (const l of Object.values(this.links)) if (l.id === d.id) l.lost(); });
+    }
+    dirty() { this.onSave(); }
+    changed(values) { this.onChange(!!values); }
+    onAdv(a) {
+      const prov = a.data && a.data['1827'], prox = a.data && a.data['1828'], t = this.now();
+      if (a.services.includes('1827')) { const old = this.seen.get(a.id); this.seen.set(a.id, { id: a.id, name: a.name || (old && old.name) || '', rssi: a.rssi, at: t, key: prov || '' }); if (!old) this.changed(); }
+      else this.seen.delete(a.id);
+      if (!prox || this.pairing) return;
+      for (const l of Object.values(this.links)) {
+        if (l.state !== 'idle' || !l.lights.length || t < l.retryAt) continue;
+        if (l.mesh.owns(U(prox), l.lights.map(x => x.node.addr))) { l.open(a.id).catch(() => {}); break; }
+      }
+    }
+    async tick() {
+      const now = this.now(), out = this.last = this.engine.frame(now);
+      // 웹 블루투스에서는 광고를 볼 수 없으므로, 전에 연결했던 조명들에 차례로 다시 연결합니다.
+      if (this.bt.manual && !this.pairing && this.power !== 'off') for (const l of Object.values(this.links)) if (l.state === 'idle' && l.lights.length && now >= l.retryAt) { const k = this.bt.known(l.brand); if (k.length) l.open(k[l.fails % k.length]).catch(() => {}); }
+      const need = this.discover || Object.values(this.links).some(l => l.state === 'idle' && l.lights.length);
+      if (this.power === 'on' && need !== this.scanning) { this.scanning = need; this.bt.scan(need); }
+      for (const [k, v] of this.seen) if (now - v.at > 12000) { this.seen.delete(k); this.changed(); }
+      if (!this.pairing) await Promise.all(Object.values(this.links).map(l => l.step(out)));
+      return out;
+    }
+    found() { return [...this.seen.values()].map(d => ({ ...d, model: Object.keys(MODELS).find(k => MODELS[k].find.test(d.name)) || null, brand: /nan|pavo/i.test(d.name) ? 'nanlite' : /aputure|amaran|ls |storm|mc|b7c/i.test(d.name) ? 'sidus' : null })); }
+
+    // 새 조명 등록. 성공하면 엔진에 넣고 그 조명을 돌려줍니다.
+    async pair(id, model, name, onStep) {
+      if (this.pairing) throw new Error('다른 조명을 등록하는 중입니다.');
+      const m = MODELS[model]; if (!m) throw new Error('조명 기종을 선택하세요.');
+      const link = this.links[m.brand], mesh = link.mesh, addr = mesh.s.next; this.pairing = true; link.pausing = true; let info = null;
+      try {
+        await link.close(); link.set('pairing'); onStep('조명에 연결하는 중');
+        await link.attach(id, true);
+        const io = { send: p => link.raw(p), recv: ms => link.inbox.length ? Promise.resolve(link.inbox.shift()) : new Promise((ok, no) => { const w = { ok, no }; link.want = w; setTimeout(() => { if (link.want === w) { link.want = null; no(new Error('조명이 응답하지 않습니다. 가까이에서 다시 해보세요.')); } }, this.fast ? 1500 : ms); }) };
+        info = await provision(io, mesh, addr, onStep);
+        // 등록된 순간부터 키를 잃으면 조명을 초기화해야 하므로 설정이 끝나기 전에 먼저 저장합니다.
+        mesh.s.next = addr + info.elements; this.dirty();
+        const lid = 'L' + H(C.random(4)); this.engine.do({ t: 'light.add', id: lid, model, name, node: { addr, key: info.devKey, elements: info.elements, ready: false } }, this.now()); link.sync(); this.seen.delete(id); this.dirty();
+        await link.close(); onStep('조명을 설정하는 중'); await this.configure(lid, id);
+        return this.engine.light(lid);
+      } catch (e) {
+        if (info) throw new Error('등록은 됐지만 설정을 마치지 못했습니다. 조명 목록에서 "설정 마저 하기"를 누르세요.');
+        throw e;
+      } finally { this.pairing = false; link.pausing = false; if (link.state !== 'ready') { await link.close(); link.set('idle'); } this.changed(true); }
+    }
+    async configure(lid, hint) {
+      const l = this.engine.light(lid), link = this.links[l.brand], { addr } = l.node, key = U(l.node.key); let err;
+      for (let t = 0; t < 4; t++) {
+        try {
+          if (link.state !== 'ready') { await wait(this.fast ? 20 : 1200); const id = await this.findProxy(link, addr, hint); await link.attach(id, false); await link.raw(link.mesh.filter()); await wait(this.fast ? 5 : 300); if (link.id !== id) throw new Error('조명과 연결이 끊겼습니다.'); link.heard = this.now(); link.set('ready'); }
+          const comp = await link.ask(addr, config.composition(), key, [2]);
+          const v = config.vendors(comp); if (!v.length) throw new Error('이 조명에서 제어 기능을 찾지 못했습니다.');
+          const k = await link.ask(addr, config.appKeyAdd(link.mesh.app), key, [0x80, 0x03]); if (k[2] !== 0) throw new Error('조명이 제어 키를 거절했습니다.');
+          let ok = 0; for (const x of v.slice(0, 8)) { const r = await link.ask(addr, config.bind(addr + x.element, x.model), key, [0x80, 0x3e]); if (r[2] === 0) ok++; } if (!ok) throw new Error('조명이 제어 기능 연결을 거절했습니다.');
+          l.node.ready = true; if (hint && this.bt.manual) this.bt.remember(l.brand, hint); link.sh.delete(lid); link.healthOf(l).asked = 0; link.pollAt = 0; this.dirty(); return;
+        } catch (e) { err = e; await link.close(); link.state = 'pairing'; }
+      }
+      throw err;
+    }
+    async choose(brand) { const l = this.links[brand], id = await this.bt.pick('mesh'); if (l.state === 'ready') return; await l.close(); await l.open(id); }
+    findProxy(link, addr, hint) {
+      if (this.bt.manual) { const id = hint || this.bt.known(link.brand)[0]; return id ? Promise.resolve(id) : Promise.reject(new Error('먼저 조명에 연결하세요.')); }
+      return new Promise((ok, no) => {
+        let any = null; const off = this.bt.on('adv', a => { const d = a.data && a.data['1828']; if (!d) return; const o = link.mesh.owns(U(d), [addr]); if (a.id === hint && (o || !hint)) return end(a.id); if (o && o.addr === addr) return end(a.id); if (o) any = a.id; });
+        const end = id => { clearTimeout(t1); clearTimeout(t2); off(); if (!this.scanning) this.bt.scan(false); id ? ok(id) : no(new Error('등록한 조명을 다시 찾지 못했습니다.')); };
+        const t1 = setTimeout(() => any && end(any), this.fast ? 60 : 4000), t2 = setTimeout(() => end(any), this.fast ? 400 : 12000); this.bt.scan(true);
+      });
+    }
+    async finish(lid) {
+      const l = this.engine.light(lid), link = this.links[l.brand]; if (this.pairing) throw new Error('다른 조명을 등록하는 중입니다.');
+      this.pairing = link.pausing = true;
+      try { await this.configure(lid); } finally { this.pairing = link.pausing = false; if (link.state !== 'ready') { await link.close(); link.set('idle'); } this.changed(true); }
+    }
+    // 조명을 우리 네트워크에서 풀어 제조사 앱에서 다시 쓸 수 있게 합니다. 응답이 없어도 목록에서는 지웁니다.
+    async remove(lid) {
+      const l = this.engine.light(lid), link = this.links[l.brand]; let freed = false;
+      if (l.node && link.state === 'ready') try { await link.ask(l.node.addr, config.reset(), U(l.node.key), [0x80, 0x4a], this.fast ? 100 : 1200); freed = true; } catch {}
+      this.engine.do({ t: 'light.del', id: lid }, this.now()); link.sh.delete(lid); link.health.delete(lid); link.sync(); if (!link.lights.length) { await link.close(); link.set('idle'); }
+      this.dirty(); this.changed(true); return freed;
+    }
+    status(l) {
+      const link = this.links[l.brand], h = link.healthOf(l), battery = h.battery && !h.battery.ac ? h.battery.pct : null;
+      const s = !l.node ? 'none' : !l.node.ready ? 'setup' : this.power !== 'on' ? 'bt' : link.state !== 'ready' ? 'link' : h.off ? 'lost' : h.ever ? 'ok' : 'unsure';
+      return { s, battery, min: h.battery ? h.battery.min : 0 };
+    }
+  }
+  const api = { Hub, SPEED };
+  if (node) module.exports = api; else root.LRHub = api;
+})(typeof self !== 'undefined' ? self : this);

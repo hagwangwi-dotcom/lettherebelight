@@ -1,0 +1,54 @@
+name: 시험하고 배포
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  test:
+    name: 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+  web:
+    name: 웹 배포
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v4
+  ios:
+    name: iOS 앱 빌드 확인
+    needs: test
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: 서명 없이 시뮬레이터용으로 빌드
+        working-directory: LightRemote.swiftpm
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          scheme=$(xcodebuild -list -json | python3 -c "import json,sys; d=json.load(sys.stdin); print((d.get('workspace') or d['project'])['schemes'][0])")
+          xcodebuild -scheme "$scheme" -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | tail -60

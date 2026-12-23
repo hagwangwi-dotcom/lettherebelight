@@ -1,0 +1,292 @@
+// 화면. 값은 엔진이, 통신은 허브가 맡고 여기서는 보여 주고 누르는 일만 합니다.
+(function () {
+  'use strict';
+  const { Engine, FX, COLOR_FX, GELS, gel, rgbToHs, sample } = LREngine, { MODELS, BRANDS } = LRBrands, { Hub } = LRHub, BR = LRBridge;
+  const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], now = () => Date.now();
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const IC = { lights: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 1 3.6 10.8c-.7.6-1.1 1.3-1.1 2.2h-5c0-.9-.4-1.6-1.1-2.2A6 6 0 0 1 12 3z"/>', plot: '<path d="M4 4h16v16H4zM4 12h6M14 4v6M14 14v6h-0"/>', scenes: '<path d="M4 6h16M4 12h10M4 18h10M18 11l4 3.5-4 3.5z"/>', log: '<path d="M4 9h16v11H4zM4 9l2-5 15 1.500-1 3.500M10 4.500L8.500 9M15 5L13.500 9"/>', tools: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', undo: '<path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/>', lock: '<path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"/>', power: '<path d="M12 4v8M7 7.500a7 7 0 1 0 10 0"/>', dots: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>', rot: '<path d="M19 12a7 7 0 1 1-2.500-5.400M17 3v4h-4"/>', person: '<circle cx="12" cy="7" r="3.500"/><path d="M5 20c0-4 3-7 7-7s7 3 7 7"/>', camera: '<path d="M3 8h11v9H3zM14 11l6-3v9l-6-3"/>', table: '<path d="M4 7h16v10H4z"/>', window: '<path d="M4 4h16v16H4zM12 4v16M4 12h16"/>', door: '<path d="M5 20V4M5 4a16 16 0 0 1 14 16H5"/>' };
+  const ic = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
+  IC.x = '<path d="M6 6l12 12M18 6L6 18"/>'; IC.more = '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'; IC.prev = '<path d="M15 5l-7 7 7 7"/>';
+  const PROPS = { person: '인물', camera: '카메라', table: '가구', window: '창문', door: '문' };
+  let E, hub, out = {}, view = 'lights', sel = new Set(), tab = null, ratio = false, active = null, dirty = false, saveT, toastT, shape = '', pick = null, last = 0, gelOn = false, okTake = false;
+
+  const toast = m => { const t = $('#toast'); t.textContent = m; try { t.hidePopover(); } catch {} t.showPopover(); clearTimeout(toastT); toastT = setTimeout(() => t.hidePopover(), 3200); };
+  const store = () => { clearTimeout(saveT); saveT = null; dirty = false; BR.save(JSON.stringify({ ...E.save(), networks: hub ? hub.nets : null })).catch(() => toast('저장하지 못했습니다. 기기 저장 공간을 확인하세요.')); };
+  const later = () => { dirty = true; if (!saveT) saveT = setTimeout(store, 500); };
+  const run = (c, quiet) => { try { E.do(c, now()); later(); if (!quiet) draw(); return true; } catch (e) { toast(e.message); return false; } };
+  const picked = () => E.lights.filter(l => sel.has(l.id));
+
+  // ── 색 ──
+  function kelvin(k) { const t = k / 100, c = x => Math.max(0, Math.min(255, x)); return [c(t <= 66 ? 255 : 329.7 * Math.pow(t - 60, -.1332)), c(t <= 66 ? 99.47 * Math.log(t) - 161.12 : 288.12 * Math.pow(t - 60, -.0755)), c(t >= 66 ? 255 : t <= 19 ? 0 : 138.52 * Math.log(t - 10) - 305.04)]; }
+  function color(o) { if (o.mode === 'hsi') return `hsl(${o.hue} 100% ${100 - o.sat * .45}%)`; let [r, g, b] = kelvin(o.cct); const m = (o.gm || 0) / 100; if (m > 0) { r *= 1 - m * .25; b *= 1 - m * .25; } else g *= 1 + m * .25; return `rgb(${r | 0} ${g | 0} ${b | 0})`; }
+  const lamp = (l, o) => color(l.cct || o.mode === 'hsi' ? o : { mode: 'cct', cct: 5600, gm: 0 });
+  const kGrad = (a, b) => `linear-gradient(90deg,${[0, .25, .5, .75, 1].map(t => color({ mode: 'cct', cct: a + (b - a) * t, gm: 0 })).join()})`;
+  const STAT = { none: '등록 안 됨', setup: '설정 덜 됨', lost: '응답 없음' };
+
+  // ── 그리기 ──
+  function draw() {
+    sel = new Set([...sel].filter(id => E.light(id)));
+    $('#proj').textContent = E.p.name; $('#undo').disabled = !E.undo.length; document.body.classList.toggle('black', E.blackout); document.body.classList.toggle('night', !!E.settings.night);
+    if (active !== 'master') $('#master').value = E.master; $('#master-o').value = $('#master').value + '%'; $('#black').setAttribute('aria-pressed', E.blackout); $('#black').textContent = E.blackout ? '다시 켜기' : '소등'; $('#map').hidden = view !== 'lights' && view !== 'plot'; $('#map').setAttribute('aria-pressed', view === 'plot');
+    const bar = $('#bar'); bar.hidden = !E.solo; bar.innerHTML = E.solo ? `<div><span>${E.solo.length}대만 켜 보는 중</span><button data-do="unsolo">모두 보기</button></div>` : '';
+    for (const b of $$('#nav button')) b.dataset.v === (view === 'plot' ? 'lights' : view) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+    for (const v of $$('.view')) v.hidden = v.id !== 'v-' + view;
+    ({ lights: drawLights, plot: drawPlot, scenes: drawScenes, log: drawLog, tools: drawTools })[view](); paint(); panel(); links();
+  }
+  function drawLights() {
+    const key = JSON.stringify([E.lights.map(l => [l.id, l.name]), E.p.groups, E.cur]); if (key === shape) return; shape = key;
+    $('#groups').innerHTML = E.lights.length ? `<button data-g="*">전체</button>` + E.p.groups.map(g => `<button data-g="${esc(g.id)}">${esc(g.name)}</button>`).join('') : '';
+    $('#grid').innerHTML = E.lights.map(l => `<div class="tile" data-id="${esc(l.id)}"><button class="pick" aria-pressed="false"><b>${esc(l.name)}</b><span class="v"></span></button><button class="pw" aria-pressed="false" aria-label="${esc(l.name)} 전원"><u></u></button></div>`).join('');
+    if (!E.lights.length) $('#grid').innerHTML = '<p class="empty" style="grid-column:1/-1">아직 등록된 조명이 없습니다.<br><button class="go" id="add">조명 추가</button></p>';
+  }
+  function paint() {
+    if (view === 'lights') for (const t of $$('.tile')) {
+      const id = t.dataset.id, l = E.light(id), v = E.values[id], o = out[id] && out[id].show; if (!l || !o) continue;
+      const st = hub.status(l), bad = STAT[st.s], on = v.on; t.classList.toggle('off', !on); t.classList.toggle('bad', !!bad);
+      t.lastChild.style.cssText = `--c:${lamp(l, o)};--o:${o.on ? .62 + Math.sqrt(o.int / 100) * .38 : 0};--gl:${o.on ? Math.round(4 + o.int * .3) : 0}px`;
+      const h = bad || (st.battery != null && st.battery <= 20 ? `배터리 ${st.battery}%` : on ? Math.round(v.int) + '%' : '꺼짐');
+      const b = t.children[0], n = b.children[1]; if (n.textContent !== h) n.textContent = h; b.setAttribute('aria-pressed', sel.has(id)); t.children[1].setAttribute('aria-pressed', on);
+    }
+    if (view === 'plot') beams();
+    for (const b of $$('#groups [data-g]')) { const g = ids(b.dataset.g); b.setAttribute('aria-pressed', g.length > 0 && g.length === sel.size && g.every(i => sel.has(i))); }
+  }
+  // 슬라이더의 채워진 길이. 손잡이 폭을 빼고 계산합니다.
+  function fills() { for (const e of $$('.fill')) { const k = (e.value - e.min) / (e.max - e.min); e.style.setProperty('--f', `calc(15px + (100% - 30px) * ${k})`); } }
+  function links() {
+    const b = $('#link'); let bad = false, m = '';
+    if (!BR.real) m = '미리보기';
+    if (hub.power === 'off' || hub.power === 'denied') { bad = true; m = hub.power === 'off' ? '블루투스가 꺼져 있음' : '블루투스 권한 필요'; }
+    else { const w = Object.entries(hub.links).filter(([, l]) => l.lights.length && l.state !== 'ready' && l.state !== 'pairing').map(([k]) => k === 'sidus' ? 'Aputure' : 'Nanlite'); if (w.length) { m = w.join('·') + ' 연결 중'; const no = manual(); if (no.length) { bad = true; m = no.map(k => k === 'sidus' ? 'Aputure' : 'Nanlite').join('·') + ' 연결하려면 누르기'; } }  const lost = E.lights.filter(l => hub.status(l).s === 'lost').length; if (!w.length && lost) { bad = true; m = `${lost}대 응답 없음`; } }
+    b.textContent = m; b.classList.toggle('bad', bad);
+  }
+  // 웹에서 사용자가 직접 골라 줘야 연결되는 제조사
+  const manual = () => hub.bt.manual ? Object.entries(hub.links).filter(([k, l]) => l.lights.length && l.state === 'idle' && (!hub.bt.known(k).length || l.fails > 2)).map(([k]) => k) : [];
+  const reach = async k => { try { await hub.choose(k); toast('연결했습니다.'); draw(); } catch (e) { if (e.name !== 'NotFoundError') toast(e.message); } };
+  const ids = g => g === '*' ? E.lights.map(l => l.id) : (E.p.groups.find(x => x.id === g) || { ids: [] }).ids;
+
+  function panel() {
+    const p = picked(), wide = innerWidth >= 820, here = view === 'lights' || view === 'plot' || wide; $('#panel').hidden = !p.length || !here; $('#idle').hidden = !!p.length || !here || (!wide && !E.lights.length); fills(); if (!p.length) return;
+    const w = p.filter(l => l.cct), c = p.filter(l => l.color), f = E.values[p[0].id]; let t = tab || (f.fx ? 'fx' : f.mode); if (t === 'hsi' && !c.length) t = 'cct'; if (t === 'cct' && !w.length) t = 'fx';
+    $('#who strong').textContent = p.length === 1 ? p[0].name : `${p[0].name} 외 ${p.length - 1}대`;
+    for (const b of $$('#tabs button')) { b.setAttribute('aria-pressed', b.dataset.tab === t); b.disabled = b.dataset.tab === 'cct' ? !w.length : b.dataset.tab === 'hsi' ? !c.length : false; }
+    for (const k of ['cct', 'hsi', 'fx']) $('#p-' + k).hidden = k !== t;
+    const put = (id, v, s) => { const e = $('#' + id); if (active !== id) e.value = v; $(`[data-num=${id}]`).textContent = s(active === id ? +e.value : v); };
+    const all = p.map(l => E.values[l.id].int); put('int', ratio && p.length > 1 ? Math.max(...all) : all.reduce((a, x) => a + x, 0) / all.length, v => Math.round(v * 10) / 10 + '%');
+    if (w.length) { const lo = Math.min(...w.map(l => l.cct[0])), hi = Math.max(...w.map(l => l.cct[1])), v = E.values[w[0].id], g = w.filter(l => l.gm), e = $('#cct'); e.min = lo; e.max = hi; e.style.setProperty('--t', kGrad(lo, hi)); put('cct', v.cct, x => x + 'K'); $('#gmrow').hidden = !g.length || !gelOn; if (g.length) put('gm', E.values[g[0].id].gm, x => x ? (x > 0 ? 'G ' : 'M ') + Math.abs(x) : 'G/M 0'); }
+    if (c.length) { const v = E.values[c[0].id]; put('hue', v.hue, x => x + '°'); $('#sat').style.setProperty('--t', `linear-gradient(90deg,#fff,hsl(${v.hue} 100% 55%))`); put('sat', v.sat, x => x + '%'); }
+    if (t === 'cct') $('#k').innerHTML = (gelOn ? GELS.map(([n, m]) => `<button data-gel="${m}">${n}</button>`).join('') : [3200, 4300, 5600, 6500].map(k => `<button data-k="${k}">${k}K</button>`).join('')) + E.palette.filter(x => x.mode === 'cct').map(x => `<button data-pal="${esc(x.id)}">${x.cct}K${x.gm ? (x.gm > 0 ? ' G' : ' M') + Math.abs(x.gm) : ''}</button>`).join('');
+    if (t === 'hsi') $('#h').innerHTML = E.palette.filter(x => x.mode === 'hsi').map(x => `<button class="dot" data-pal="${esc(x.id)}" aria-label="저장한 색 ${x.hue}도" style="--c:${color(x)}"></button>`).join('') + [['빨강', 0, 100], ['주황', 24, 95], ['노랑', 50, 90], ['초록', 130, 90], ['파랑', 225, 95], ['분홍', 325, 75]].map(([n, h, s]) => `<button class="dot" data-h="${h},${s}" aria-label="${n}" style="--c:${color({ mode: 'hsi', hue: h, sat: s })}"></button>`).join('');
+    if (t === 'fx') { $('#fx').innerHTML = `<button data-fx="" aria-pressed="${!f.fx}">없음</button>` + Object.entries(FX).map(([k, n]) => `<button data-fx="${k}" aria-pressed="${f.fx === k}" ${COLOR_FX.includes(k) && !c.length ? 'disabled' : ''}>${n}</button>`).join(''); put('speed', f.speed, x => x); }
+    const phone = p.some(l => E.values[l.id].fx && !(E.settings.builtinFx && MODELS[l.model].fx.includes(E.values[l.id].fx)));
+    $('#sprow').hidden = !phone; const n = $('#note'), msg = t === 'fx' ? (!f.fx ? '' : phone ? '이 효과는 앱이 직접 만들어 보냅니다. 앱을 켜 둔 동안만 움직입니다.' : '조명에 내장된 효과라 앱을 닫아도 계속됩니다.') : ''; n.hidden = !msg; n.textContent = msg; fills();
+  }
+
+  // ── 배치도 ──
+  function drawPlot() {
+    const P = E.p.plot, un = E.lights.filter(l => !P.pos[l.id]);
+    $('#plotbar').innerHTML = (un.length ? `<button data-do="place">배치 안 한 조명 ${un.length}대 놓기</button>` : '') + Object.entries(PROPS).map(([k, n]) => `<button data-prop="${k}">+ ${n}</button>`).join('');
+    const pin = (id, x, y, body, cls) => `<button class="pin ${cls}" data-pin="${esc(id)}" style="left:${x * 100}%;top:${y * 100}%" aria-pressed="false">${body}</button>`;
+    $('#pins').innerHTML = P.props.map(o => pin(o.id, o.x, o.y, `<u style="transform:rotate(${o.r}deg)">${ic(o.kind)}</u>${esc(o.name)}`, 'prop')).join('') + E.lights.filter(l => P.pos[l.id]).map(l => pin(l.id, P.pos[l.id].x, P.pos[l.id].y, `<u></u>${esc(l.name)}`, '')).join('');
+    if (!pick || !(P.pos[pick] || P.props.some(o => o.id === pick))) pick = null; $('#rot').innerHTML = ic('rot'); beams();
+  }
+  function handle() { const P = E.p.plot, o = P.pos[pick] || P.props.find(x => x.id === pick), b = $('#rot'), s = $('#stage'); b.hidden = !o; if (!o) return; const a = o.r * Math.PI / 180; b.style.left = o.x * s.clientWidth + Math.cos(a) * 64 + 'px'; b.style.top = o.y * s.clientHeight + Math.sin(a) * 64 + 'px'; }
+  function beams() {
+    const s = $('#stage'), c = $('#beams'), W = s.clientWidth, H = s.clientHeight, r = Math.min(2, devicePixelRatio || 1); if (!W) return;
+    if (c.width !== Math.round(W * r) || c.height !== Math.round(H * r)) { c.width = Math.round(W * r); c.height = Math.round(H * r); }
+    const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H); g.globalCompositeOperation = 'lighter';
+    for (const l of E.lights) {
+      const q = E.p.plot.pos[l.id], o = out[l.id] && out[l.id].show; if (!q || !o || !o.on) continue; const x = q.x * W, y = q.y * H, R = Math.min(W, H) * (.35 + .5 * Math.sqrt(o.int / 100)), a = q.r * Math.PI / 180, w = /pt|f21|b7/.test(l.model) ? 1.2 : .42, f = g.createRadialGradient(x, y, 0, x, y, R);
+      g.globalAlpha = .12 + .5 * o.int / 100; f.addColorStop(0, lamp(l, o)); f.addColorStop(1, 'transparent'); g.fillStyle = f; g.beginPath(); g.moveTo(x, y); g.arc(x, y, R, a - w, a + w); g.fill();
+    }
+    g.globalAlpha = 1; for (const p of $$('#pins .pin')) { const id = p.dataset.pin, l = E.light(id); p.setAttribute('aria-pressed', sel.has(id) || pick === id); if (l && out[id]) { const o = out[id].show; p.firstChild.style.setProperty('--c', o.on ? lamp(l, o) : '#2c2c2e'); } } handle();
+  }
+  function plotEvents() {
+    const st = $('#stage'); let d = null; const at = e => { const b = st.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height, b]; };
+    st.addEventListener('pointerdown', e => {
+      const p = e.target.closest('.pin'), r = e.target.closest('#rot'), [x, y] = at(e); if (!p && !r) { pick = null; sel.clear(); tab = null; draw(); return; }
+      e.preventDefault(); st.setPointerCapture(e.pointerId); const id = r ? pick : p.dataset.pin, o = E.p.plot.pos[id] || E.p.plot.props.find(k => k.id === id); d = { id, r: !!r, o: { ...o }, x, y, moved: false, light: !!E.p.plot.pos[id], el: p };
+    });
+    st.addEventListener('pointermove', e => {
+      if (!d) return; const [x, y, b] = at(e); if (!d.moved && Math.hypot((x - d.x) * b.width, (y - d.y) * b.height) < 6) return; d.moved = true; const n = { ...d.o };
+      if (d.r) n.r = Math.round(Math.atan2((y - d.o.y) * b.height, (x - d.o.x) * b.width) * 180 / Math.PI / 5) * 5; else { n.x = Math.min(.97, Math.max(.03, d.o.x + x - d.x)); n.y = Math.min(.95, Math.max(.05, d.o.y + y - d.y)); pick = d.id; }
+      run({ t: d.light ? 'plot.light' : 'plot.prop', id: d.id, x: n.x, y: n.y, r: n.r }, true); if (d.el) { d.el.style.left = n.x * 100 + '%'; d.el.style.top = n.y * 100 + '%'; } else if (!d.light) { const u = $(`[data-pin="${CSS.escape(d.id)}"] u`); u.style.transform = `rotate(${n.r}deg)`; } beams();
+    });
+    const up = () => { if (!d) return; const k = d; d = null; if (k.moved || k.r) return; if (k.light) { sel.has(k.id) ? sel.delete(k.id) : sel.add(k.id); pick = sel.has(k.id) ? k.id : null; tab = null; draw(); } else { if (pick === k.id) editProp(k.id); pick = k.id; beams(); } };
+    st.addEventListener('pointerup', up); st.addEventListener('pointercancel', () => { d = null; });
+    new ResizeObserver(() => view === 'plot' && beams()).observe(st);
+  }
+
+  // ── 씬 ──
+  function drawScenes() {
+    const S = E.p.scenes, nx = S[E.p.at + 1];
+    $('#v-scenes').innerHTML = 
+      (S.map((s, i) => `<div class="cue ${i === E.p.at ? 'at' : ''}"><button class="play" data-scene="${esc(s.id)}"><span><b>${esc(s.name)}</b><small>${s.fade ? s.fade + '초' : ''}</small></span><span class="mix">${E.lights.filter(l => s.values[l.id] && s.values[l.id].on).map(l => { const v = s.values[l.id]; return `<i style="flex:${Math.max(6, v.int)};--c:${lamp(l, v)};--o:${.35 + v.int / 154}"></i>`; }).join('')}</span></button><button class="dots" data-sedit="${esc(s.id)}" aria-label="${esc(s.name)} 편집">${ic('dots')}</button></div>`).join('') || '<p class="empty">조명을 맞춘 뒤 저장하면 씬이 됩니다.<br>촬영 순서대로 쌓아 두고 다음 버튼으로 넘기세요.</p>') +
+      `<button data-do="scene" style="width:100%;margin-bottom:4px;min-height:56px;background:none;color:var(--dim)">지금 조명 저장</button>` + (S.length ? `<div class="gobar"><button data-cue="-1" ${E.p.at > 0 ? '' : 'disabled'} aria-label="이전 씬">${ic('prev')}</button><button class="go" data-cue="1" ${nx ? '' : 'disabled'}>${nx ? `다음 <small>${esc(nx.name)}</small>` : '마지막 씬'}</button></div>` : '');
+  }
+
+  // ── 테이크 기록 ──
+  function drawLog() {
+    if ($('#v-log').contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    const s = E.p.slate, K = E.p.takes, hm = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    $('#v-log').innerHTML = `<div class="slate"><label>씬<input id="s-scene" value="${esc(s.scene)}" maxlength="12"></label><label>컷<input id="s-cut" value="${esc(s.cut)}" maxlength="12"></label><label>테이크<input id="s-take" inputmode="numeric" value="${s.take}"></label></div>
+      <div class="rec"><button class="go" data-do="rec">조명 기록</button><button class="okb" data-do="okt" aria-pressed="${okTake}">OK</button></div>` +
+      (K.length ? `<div class="takes">` + K.map(k => `<button class="take" data-tedit="${esc(k.id)}"><span>S${esc(k.scene)} · C${esc(k.cut)} · T${k.take}<small>${esc(k.note) || hm(k.time)}</small></span>${k.ok ? '<em>OK</em>' : ''}</button>`).join('') + '</div>' : '<p class="empty">테이크의 조명을 기록해 두면<br>언제든 그대로 되돌릴 수 있습니다.</p>');
+    for (const x of ['scene', 'cut', 'take']) $('#s-' + x).onchange = e => { const was = E.p.slate, c = { t: 'slate', [x]: e.target.value }; if (x !== 'take' && e.target.value.trim() !== was[x]) c.take = 1; run(c, true); $('#s-take').value = E.p.slate.take; };
+  }
+
+  // ── 도구 ──
+  const kw = n => n >= 1000 ? (n / 1000).toFixed(2).replace(/0$/, '') + 'kW' : n + 'W';
+  function drawTools() {
+    const over = E.power().filter(c => c.level === 'over').length, warn = E.power().filter(c => c.level === 'warn').length, row = (k, n, v) => `<button data-do="${k}"><span>${n}</span><small>${v || ''}</small></button>`;
+    $('#v-tools').innerHTML = `<div class="list">${row('discover', '조명 추가')}${row('manage', '조명 관리', E.lights.length + '대')}${row('power', '전력', over ? '<b class="danger">용량 초과</b>' : warn ? '주의' : '여유')}</div>
+      <div class="list">${row('projects', '프로젝트', esc(E.p.name))}${row('ab', 'A/B 비교')}${E.p.takes.length ? row('report', '기록 내보내기') : ''}${row('backup', '백업과 기기 옮기기')}</div>
+      <div class="list">${row('lock', '화면 잠금')}${row('night', '암부 화면', E.settings.night ? '켜짐' : '꺼짐')}${row('prefs', '고급 설정')}${row('help', '처음 연결하는 방법')}</div>`;
+  }
+  function power() {
+    dialog(`<h2>전력</h2>` + E.power().map(c => `<div class="circ ${c.level}"><h3><span>${esc(c.name)}</span><button data-c="${esc(c.id)}">편집</button></h3><div class="m"><i style="width:${Math.min(100, c.max / c.cap * 100)}%"></i><em></em></div><p>${c.level === 'over' ? `차단기 용량을 ${kw(c.max - c.cap)} 넘습니다. 조명을 다른 회로로 옮기세요.` : c.level === 'warn' ? '80%를 넘었습니다. 오래 켜 두면 차단기가 내려갈 수 있습니다.' : `80%까지 ${kw(c.safe - c.max)} 여유`}</p><small>최대 ${kw(c.max)} / ${kw(c.cap)} · 조명 ${c.lights.length}대</small></div>`).join('') + `<p>모든 조명을 최대로 켰을 때 기준입니다. 조명의 회로는 조명 관리에서 바꿉니다.</p><div class="act"><button data-x="new">회로 추가</button><button data-close>닫기</button></div>`);
+    for (const b of D.querySelectorAll('[data-c]')) b.onclick = () => editCircuit(b.dataset.c); D.querySelector('[data-x=new]').onclick = () => editCircuit();
+  }
+  // 고르면 실행하고 닫히는 목록. 항목이 새 창을 열면 그 창으로 바뀝니다.
+  function menu(title, items) {
+    items = items.filter(Boolean); dialog(`<h2>${esc(title)}</h2><div class="list">${items.map(([n, , v], i) => `<button data-i="${i}"><span>${n}</span><small>${v || ''}</small></button>`).join('')}</div><div class="act"><button data-close>닫기</button></div>`);
+    for (const b of D.querySelectorAll('.list [data-i]')) b.onclick = () => { const was = D.firstChild; items[b.dataset.i][1](); if (D.firstChild === was) D.close(); };
+  }
+  function etc() {
+    const p = picked(), w = p.some(l => l.cct), c = p.some(l => l.color), one = p.length === 1;
+    menu(one ? p[0].name : `조명 ${p.length}대`, [[one ? '이 조명만 켜 보기' : '이 조명들만 켜 보기', () => run({ t: 'solo', ids: [...sel] })], !one && ['밝기 비율 유지', () => { ratio = !ratio; }, ratio ? '켜짐' : '꺼짐'], w && ['젤과 그린/마젠타', () => { gelOn = !gelOn; if (gelOn) { tab = 'cct'; $('#panel').classList.remove('mini'); } }, gelOn ? '켜짐' : '꺼짐'], c && ['사진에서 색 고르기', photo], ['지금 색 저장', DO.keep], ['그룹으로 묶기', DO.group], one && ['조명 편집', () => editLight(p[0].id)]]);
+  }
+  const ab = () => menu('A/B 비교', [...['A', 'B'].map(k => [`지금 조명을 ${k}에 담기`, () => { run({ t: 'ab.save', k }); toast(`${k}에 담았습니다.`); ab(); }, E.ab[k] ? '담김' : '']), ...['A', 'B'].filter(k => E.ab[k]).map(k => [`${k} 보기`, () => { run({ t: 'ab.go', k }); ab(); }])]);
+  const prefs = () => menu('고급 설정', [['조명 내장 효과 사용', () => { DO.fxmode(); prefs(); }, E.settings.builtinFx ? '켜짐' : '꺼짐 · 앱이 직접 만듦'], ['블루투스 통신 속도', () => { DO.speed(); prefs(); }, { safe: '안정 우선', normal: '보통', fast: '빠르게' }[E.settings.speed]]]);
+
+  // ── 대화상자 ──
+  const D = $('#dlg'); let closing = null;
+  function dialog(html, onClose) { closing = null; D.innerHTML = html; closing = onClose || null; if (!D.open) D.showModal(); D.scrollTop = 0; const n = D.querySelector('[data-close]'); if (n) n.onclick = () => D.close(); }
+  D.addEventListener('close', () => { const f = closing; closing = null; if (f) f(); draw(); }); D.addEventListener('click', e => { if (e.target === D && !D.dataset.hold) D.close(); }); D.addEventListener('cancel', e => { if (D.dataset.hold) e.preventDefault(); });
+  const sure = (b, fn) => { const t = b.textContent; b.onclick = () => { if (b.dataset.s) return fn(); b.dataset.s = 1; b.textContent = '한 번 더 누르면 삭제'; setTimeout(() => { delete b.dataset.s; b.textContent = t; }, 3000); }; };
+  function form(title, body, ok, extra) { dialog(`<h2>${esc(title)}</h2><form>${body}<div class="act"><button class="go">저장</button><button type="button" data-close>취소</button></div></form>${extra || ''}`); D.querySelector('form').onsubmit = e => { e.preventDefault(); if (ok() !== false) D.close(); }; }
+  const field = (id, label, v, a) => `<div class="f"><label for="${id}">${label}</label><input id="${id}" value="${esc(v)}" maxlength="40" ${a || ''}></div>`;
+  const FADES = [0, 1, 2, 3, 5, 10, 30, 60];
+  const fadeSel = v => `<div class="f"><label for="q-fade">전환 시간</label><select id="q-fade">${[...new Set([...FADES, v])].sort((a, b) => a - b).map(x => `<option value="${x}" ${x === v ? 'selected' : ''}>${x ? x + '초 페이드' : '즉시'}</option>`).join('')}</select></div>`;
+
+  function editScene(id) {
+    const s = E.p.scenes.find(x => x.id === id); form('씬 편집', field('q-name', '이름', s.name) + fadeSel(s.fade) + `<div class="f"><label for="q-note">메모</label><textarea id="q-note" maxlength="200">${esc(s.note)}</textarea></div>`, () => run({ t: 'scene.edit', id, name: $('#q-name').value, fade: $('#q-fade').value, note: $('#q-note').value }), `<div class="act"><button data-x="over">지금 조명으로 바꾸기</button><button data-x="up">위로</button><button data-x="down">아래로</button><button data-x="del" class="danger">삭제</button></div>`);
+    D.querySelector('[data-x=over]').onclick = () => { run({ t: 'scene.save', id }); D.close(); toast(`'${s.name}'을 지금 조명으로 바꿨습니다.`); }; for (const [k, by] of [['up', -1], ['down', 1]]) D.querySelector(`[data-x=${k}]`).onclick = () => run({ t: 'scene.move', id, by }); sure(D.querySelector('[data-x=del]'), () => { run({ t: 'scene.del', id }); D.close(); });
+  }
+  function editGroup(id) { const g = E.p.groups.find(x => x.id === id); form('그룹 편집', field('q-name', '이름', g.name) + `<p>${g.ids.map(i => esc(E.light(i).name)).join(', ')}</p>`, () => run({ t: 'group.edit', id, name: $('#q-name').value }), `<div class="act">${sel.size ? `<button data-x="set">지금 선택한 ${sel.size}대로 바꾸기</button>` : ''}<button data-x="del" class="danger">그룹 삭제</button></div>`); const b = D.querySelector('[data-x=set]'); if (b) b.onclick = () => { run({ t: 'group.edit', id, name: $('#q-name').value, ids: [...sel] }); D.close(); }; sure(D.querySelector('[data-x=del]'), () => { run({ t: 'group.del', id }); D.close(); }); }
+  function editProp(id) { const o = E.p.plot.props.find(x => x.id === id); form(PROPS[o.kind], field('q-name', '이름', o.name), () => run({ t: 'plot.prop', id, name: $('#q-name').value }), `<div class="act"><button data-x="del" class="danger">배치도에서 삭제</button></div>`); D.querySelector('[data-x=del]').onclick = () => { run({ t: 'plot.del', id }); D.close(); }; }
+  function editTake(id) { const i = E.p.takes.findIndex(x => x.id === id), k = E.p.takes[i], q = E.p.takes[i + 1], ch = q ? E.lights.filter(l => k.values[l.id] && q.values[l.id] && E.describe(l, k.values[l.id]) !== E.describe(l, q.values[l.id])) : [];
+    form(`S#${k.scene} C#${k.cut} T${k.take}`, `<button type="button" data-x="back" style="width:100%;min-height:54px">이 조명으로 되돌리기</button>${ch.length ? `<p><b>앞 테이크와 달라진 조명</b><br>${ch.map(l => `${esc(l.name)} ${esc(E.describe(l, q.values[l.id]))} → ${esc(E.describe(l, k.values[l.id]))}`).join('<br>')}</p>` : ''}<div class="f"><label for="q-note">메모</label><textarea id="q-note" maxlength="300">${esc(k.note)}</textarea></div><label class="ck"><input type="checkbox" id="q-ok" ${k.ok ? 'checked' : ''}>OK 테이크</label><p>${E.lights.filter(l => k.values[l.id] && k.values[l.id].on).map(l => `<b>${esc(l.name)}</b> ${esc(E.describe(l, k.values[l.id]))}`).join('<br>') || '켜진 조명 없음'}</p>`, () => run({ t: 'take.edit', id, note: $('#q-note').value, ok: $('#q-ok').checked }), `<div class="act"><button data-x="del" class="danger">기록 삭제</button></div>`); D.querySelector('[data-x=back]').onclick = () => { run({ t: 'take.go', id }); D.close(); toast('기록한 조명으로 되돌렸습니다.'); }; sure(D.querySelector('[data-x=del]'), () => { run({ t: 'take.del', id }); D.close(); }); }
+  function editCircuit(id) { const c = E.circuits.find(x => x.id === id) || { name: '회로 ' + (E.circuits.length + 1), amp: 16 }; form(id ? '회로 편집' : '회로 추가', `<div class="two">${field('q-name', '이름', c.name)}${field('q-amp', '차단기 용량 (A)', c.amp, 'inputmode="numeric"')}</div><p>차단기에 적힌 숫자를 입력하세요. 멀티탭의 허용 용량이 더 작으면 그 값을 쓰세요.</p>`, () => run({ t: 'circuit.save', id, name: $('#q-name').value, amp: $('#q-amp').value }), id ? '<div class="act"><button data-x="del" class="danger">회로 삭제</button></div>' : ''); if (id) sure(D.querySelector('[data-x=del]'), () => { if (run({ t: 'circuit.del', id })) D.close(); }); }
+
+  function manage() {
+    dialog(`<h2>조명 관리</h2>${E.lights.map((l, i) => { const s = hub.status(l); return `<div class="li"><div>${esc(l.name)}<small>${esc(MODELS[l.model].maker + ' ' + MODELS[l.model].name)}${STAT[s.s] ? ' · ' + STAT[s.s] : ''}${s.battery != null ? ` · 배터리 ${s.battery}%${s.min ? ` (${s.min}분)` : ''}` : ''}</small></div><button data-x="find" data-i="${i}">찾기</button><button data-x="edit" data-i="${i}">편집</button></div>`; }).join('') || '<p>등록된 조명이 없습니다.</p>'}<p>찾기를 누르면 그 조명만 2초 동안 깜빡입니다.</p><div class="act"><button class="go" data-x="add">조명 추가</button><button data-close>닫기</button></div>`);
+    D.querySelector('[data-x=add]').onclick = discover; for (const b of D.querySelectorAll('[data-i]')) b.onclick = () => b.dataset.x === 'find' ? run({ t: 'identify', id: E.lights[b.dataset.i].id }) : editLight(E.lights[b.dataset.i].id);
+  }
+  function editLight(id) {
+    const l = E.light(id), m = MODELS[l.model], tube = l.brand === 'nanlite';
+    form('조명 편집', `<p>${esc(m.maker + ' ' + m.name)}</p>` + field('q-name', '이름', l.name) + `<div class="two">${field('q-watt', '최대 소비전력 (W)' + (m.est && l.watt === m.watt ? ' · 추정값' : ''), l.watt, 'inputmode="numeric"')}<div class="f"><label for="q-circ">꽂은 회로</label><select id="q-circ">${E.circuits.map(c => `<option value="${esc(c.id)}" ${c.id === l.circuit ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div></div>` + (l.gm ? `<label class="ck"><input type="checkbox" id="q-flip" ${l.flipGm ? 'checked' : ''}>그린/마젠타 방향이 반대로 나올 때 켜기</label>` : '') + (tube ? `<label class="ck"><input type="checkbox" id="q-dim" ${l.dim100 ? 'checked' : ''}>10%만 올려도 최대로 밝아질 때 켜기</label>` : ''),
+      () => run({ t: 'light.edit', id, name: $('#q-name').value, watt: $('#q-watt').value, circuit: $('#q-circ').value, ...(l.gm ? { flipGm: $('#q-flip').checked } : {}), ...(tube ? { dim100: $('#q-dim').checked } : {}) }), `<div class="act">${l.node && !l.node.ready ? '<button data-x="fin">설정 마저 하기</button>' : ''}<button data-x="up">앞으로</button><button data-x="down">뒤로</button><button data-x="del" class="danger">조명 해제</button></div><p>해제하면 조명이 초기화되어 제조사 앱에서 다시 등록할 수 있습니다.</p>`);
+    for (const [k, by] of [['up', -1], ['down', 1]]) D.querySelector(`[data-x=${k}]`).onclick = () => run({ t: 'light.move', id, by });
+    sure(D.querySelector('[data-x=del]'), async () => { const f = await hub.remove(id); later(); D.close(); toast(f ? `'${l.name}'을 해제했습니다.` : `목록에서 지웠습니다. 조명이 응답하지 않아 본체에서 블루투스를 초기화해야 합니다.`); });
+    const fin = D.querySelector('[data-x=fin]'); if (fin) fin.onclick = async () => { fin.disabled = true; fin.textContent = '설정하는 중'; try { await hub.finish(id); D.close(); toast('설정을 마쳤습니다.'); } catch (e) { toast(e.message); fin.disabled = false; fin.textContent = '설정 마저 하기'; } };
+  }
+  const RESET = { sidus: '조명 메뉴의 Bluetooth Reset, 또는 BT Reset 버튼을 길게 누르기', nanlite: '튜브 메뉴의 BT: RESET 실행' };
+  function discover() {
+    hub.discover = true; let t; const list = () => { const f = hub.found(), box = $('#found'); if (!box) return; const key = f.map(x => x.id).join(); if (box.dataset.k === key) return; box.dataset.k = key; box.innerHTML = f.map((x, i) => `<div class="li"><div>${esc(x.model ? MODELS[x.model].maker + ' ' + MODELS[x.model].name : x.brand === 'nanlite' ? 'Nanlite 조명' : x.name || '이름 없는 조명')}<small>${x.rssi > -60 ? '아주 가까움' : x.rssi > -75 ? '가까움' : '멀리 있음'}</small></div><button class="go" data-i="${i}">추가</button></div>`).join('') || `<p>${hub.bt.manual ? '아래 버튼을 누르고 조명을 고르세요. 조명이 켜져 있고 초기화되어 있어야 보입니다.' : '찾는 중입니다. 새 조명이 켜져 있고 초기화되었는지 확인하세요.'}</p>`; for (const b of box.querySelectorAll('button')) b.onclick = () => { clearInterval(t); join(f[b.dataset.i]); }; };
+    dialog(`<h2>조명 추가</h2><p>제조사 앱에 등록된 조명은 먼저 블루투스를 초기화해야 보입니다. 초기화하면 <b>제조사 앱에서는 빠집니다.</b></p><ol class="steps"><li>Aputure · amaran: ${RESET.sidus}</li><li>Nanlite: ${RESET.nanlite}</li><li>한 대씩, 2미터 안에서 진행</li></ol><h3>주변의 새 조명</h3><div id="found"></div>${hub.bt.manual ? '<div class="act"><button class="go" id="q-pick">주변 조명 찾기</button></div>' : ''}<div class="act"><button data-close>닫기</button></div>`, () => { clearInterval(t); hub.discover = false; }); list(); t = setInterval(list, 400); if (hub.bt.manual) $('#q-pick').onclick = () => hub.bt.pick('new').then(list, e => { if (e.name !== 'NotFoundError') toast(e.message); });
+  }
+  function join(f) {
+    const opt = Object.entries(MODELS).filter(([, m]) => !f.brand || m.brand === f.brand);
+    dialog(`<h2>조명 등록</h2><form><div class="f"><label for="q-model">기종</label><select id="q-model" required><option value="">기종 선택</option>${opt.map(([k, m]) => `<option value="${k}" ${k === f.model ? 'selected' : ''}>${esc(m.maker + ' ' + m.name)}</option>`).join('')}</select></div>${field('q-name', '이름', '', 'placeholder="예: 창문 키"')}<p id="q-step"></p><div class="act"><button class="go">등록</button><button type="button" id="q-back">뒤로</button></div></form>`, () => { hub.discover = false; }); $('#q-back').onclick = discover;
+    D.querySelector('form').onsubmit = async e => {
+      e.preventDefault(); const go = D.querySelector('.go'); go.disabled = $('#q-back').disabled = true; D.dataset.hold = 1; const s = $('#q-step');
+      try { const l = await hub.pair(f.id, $('#q-model').value, $('#q-name').value, m => { s.textContent = m + '…'; }); later(); delete D.dataset.hold; BR.haptic('success'); sel = new Set([l.id]); test(l.id); } catch (x) { delete D.dataset.hold; s.textContent = x.message; go.disabled = $('#q-back').disabled = false; later(); }
+    };
+  }
+  // 등록 직후 실제로 말을 듣는지 눈으로 확인
+  function test(id) {
+    const l = E.light(id), v = (p, t) => `<button data-v='${JSON.stringify(p)}'>${t}</button>`;
+    dialog(`<h2>${esc(l.name)} 확인</h2><p>버튼을 누르고 조명이 맞게 바뀌는지 보세요. 이상하면 조명 편집에서 고칠 수 있습니다.</p><div class="act">${v({ on: true, int: 10 }, '10%')}${v({ on: true, int: 50 }, '50%')}${l.cct ? v({ on: true, mode: 'cct', cct: 3200 }, '3200K') + v({ on: true, mode: 'cct', cct: 5600 }, '5600K') : ''}${l.color ? v({ on: true, mode: 'hsi', hue: 0, sat: 100 }, '빨강') + v({ on: true, mode: 'hsi', hue: 225, sat: 100 }, '파랑') : ''}${v({ on: false }, '끄기')}</div><div class="act"><button class="go" data-x="more">다음 조명 추가</button><button data-x="fix">조명 편집</button><button data-close>완료</button></div>`);
+    for (const b of D.querySelectorAll('[data-v]')) b.onclick = () => run({ t: 'set', start: true, map: { [id]: JSON.parse(b.dataset.v) } }); D.querySelector('[data-x=more]').onclick = discover; D.querySelector('[data-x=fix]').onclick = () => editLight(id);
+  }
+  function photo() {
+    dialog(`<h2>사진에서 색 고르기</h2><p>로케이션 사진이나 레퍼런스에서 원하는 곳을 누르세요. 모니터와 조명은 색이 달라 보일 수 있으니 카메라로 확인하세요.</p><input type="file" accept="image/*" id="q-file" aria-label="사진 고르기"><canvas id="shot" hidden style="margin-top:10px"></canvas><div class="sw" id="q-sw" hidden></div><div class="act"><button class="go" id="q-use" disabled>이 색 쓰기</button><button data-close>닫기</button></div>`);
+    const c = $('#shot'), g = c.getContext('2d', { willReadFrequently: true }); let got = null;
+    $('#q-file').onchange = e => { const f = e.target.files[0]; if (!f) return; const u = URL.createObjectURL(f), i = new Image(); i.onload = () => { const k = Math.min(1, 900 / Math.max(i.width, i.height)); c.width = i.width * k; c.height = i.height * k; g.drawImage(i, 0, 0, c.width, c.height); c.hidden = false; URL.revokeObjectURL(u); }; i.onerror = () => toast('이 사진은 열 수 없습니다.'); i.src = u; };
+    const at = e => { const b = c.getBoundingClientRect(), x = Math.max(0, Math.min(c.width - 9, (e.clientX - b.left) / b.width * c.width - 4)), y = Math.max(0, Math.min(c.height - 9, (e.clientY - b.top) / b.height * c.height - 4)), d = g.getImageData(x, y, 9, 9).data, s = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) s[k] += d[i + k]; got = rgbToHs(...s.map(v => v / 81)); $('#q-sw').hidden = false; $('#q-sw').style.setProperty('--c', color({ mode: 'hsi', ...got })); $('#q-use').disabled = false; };
+    c.onpointerdown = e => { c.setPointerCapture(e.pointerId); at(e); }; c.onpointermove = e => { if (e.buttons || e.pressure) at(e); };
+    $('#q-use').onclick = () => { apply(l => l.color ? { ...got, mode: 'hsi', ...plain(l) } : {}, true); tab = 'hsi'; D.close(); };
+  }
+  function projects() {
+    dialog(`<h2>프로젝트</h2><p>조명은 모든 프로젝트가 함께 쓰고, 그룹·씬·배치도·기록은 따로 저장됩니다.</p>${E.projects.map((p, i) => `<div class="li"><div>${esc(p.name)}<small>씬 ${p.scenes.length} · 기록 ${p.takes.length}</small></div><button data-e="${i}">편집</button><button data-i="${i}" ${p.id === E.cur ? 'disabled' : 'class="go"'}>${p.id === E.cur ? '사용 중' : '열기'}</button></div>`).join('')}<div class="act"><button id="q-new">+ 새 프로젝트</button><button data-close>닫기</button></div>`);
+    for (const b of D.querySelectorAll('[data-i]')) b.onclick = () => { run({ t: 'project.go', id: E.projects[b.dataset.i].id }); shape = ''; D.close(); };
+    for (const b of D.querySelectorAll('[data-e]')) b.onclick = () => { const p = E.projects[b.dataset.e]; form('프로젝트 편집', field('q-name', '이름', p.name), () => run({ t: 'project.edit', id: p.id, name: $('#q-name').value }), '<div class="act"><button data-x="del" class="danger">프로젝트 삭제</button></div><p>삭제하면 이 프로젝트의 씬과 기록도 함께 사라집니다.</p>'); sure(D.querySelector('[data-x=del]'), () => { if (run({ t: 'project.del', id: p.id })) { shape = ''; D.close(); } }); };
+    $('#q-new').onclick = () => form('새 프로젝트', field('q-name', '이름', '', 'placeholder="작품 이름"'), () => { shape = ''; return run({ t: 'project.add', name: $('#q-name').value }); });
+  }
+  const today = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
+  function give(title, name, text, note) { dialog(`<h2>${esc(title)}</h2>${note || ''}<textarea readonly rows="9" id="q-text" aria-label="${esc(title)}"></textarea><div class="act">${BR.native ? '<button class="go" id="q-share">공유</button>' : ''}<button id="q-copy" ${BR.native ? '' : 'class="go"'}>복사</button><button data-close>닫기</button></div>`); $('#q-text').value = text; $('#q-copy').onclick = async () => { try { await navigator.clipboard.writeText(text); } catch { $('#q-text').select(); document.execCommand('copy'); } toast('복사했습니다.'); }; if (BR.native) $('#q-share').onclick = () => BR.share(name, text).catch(e => toast(e.message)); }
+  function backup() {
+    dialog(`<h2>백업과 기기 옮기기</h2><p>아이폰에서 내보낸 파일을 아이패드에서 불러오면, 조명을 다시 등록하지 않고 <b>두 기기에서 함께</b> 조작할 수 있습니다.</p><p>백업에는 조명을 조작할 수 있는 키가 들어 있습니다. 믿을 수 있는 사람에게만 보내세요.</p><div class="act"><button class="go" id="q-out">내보내기</button></div><h3>불러오기</h3><p>지금 이 기기의 조명, 씬, 기록이 백업 내용으로 바뀝니다.</p><input type="file" id="q-in" accept=".json,application/json,text/plain" aria-label="백업 파일"><div class="f"><label for="q-paste">또는 백업 내용 붙여넣기</label><textarea id="q-paste"></textarea></div><div class="act"><button id="q-load">불러오기</button><button data-close>닫기</button></div>`);
+    $('#q-out').onclick = () => give('백업', `조명리모컨-백업-${today()}.json`, JSON.stringify({ app: 'light-remote', ...E.save(), networks: hub.nets }), '<p>백업에는 조명 키가 들어 있습니다.</p>');
+    $('#q-in').onchange = async e => { if (e.target.files[0]) $('#q-paste').value = await e.target.files[0].text(); };
+    $('#q-load').onclick = async () => { let s; try { s = JSON.parse($('#q-paste').value); if (s.app !== 'light-remote' || !Array.isArray(s.lights) || !s.networks || !s.networks.sidus || !Array.isArray(s.projects) || s.lights.some(l => !MODELS[l.model])) throw 0; } catch { return toast('조명 리모컨 백업이 아니거나 내용이 잘렸습니다.'); }
+      for (const k in s.networks) { s.networks[k].src = LRMesh.Mesh.source(); s.networks[k].seq = 1; } delete s.app; for (const l of Object.values(hub.links)) await l.close(); await start(s); store(); D.close(); toast('백업을 불러왔습니다.'); };
+  }
+  const help = () => dialog(`<h2>처음 연결하는 방법</h2><ol class="steps"><li>Sidus Link나 NANLINK에 등록된 조명이면 본체에서 블루투스를 초기화합니다.<br>Aputure · amaran: ${RESET.sidus}<br>Nanlite: ${RESET.nanlite}</li><li>더보기의 "조명 추가"를 누르고 목록에서 고릅니다.</li><li>기종과 이름을 정하고 등록합니다. 10초쯤 걸립니다.</li><li>확인 화면에서 밝기와 색이 맞게 바뀌는지 봅니다.</li></ol><p>처음에는 <b>B7c나 MC Pro 한 대</b>로 시험하세요. 잘 되면 나머지를 등록합니다.</p><p>앱은 조명 한 대에만 직접 연결하고, 나머지는 조명끼리 신호를 이어 줍니다. 멀리 있는 조명이 응답하지 않으면 중간에 등록된 조명을 하나 켜 두세요.</p><p>전체 소등은 빛만 끕니다. 정비하기 전에는 전원 코드를 뽑으세요.</p><div class="act"><button class="go" data-close>닫기</button></div>`);
+
+  // ── 조작 ──
+  const plain = l => COLOR_FX.includes(E.values[l.id].fx) ? { fx: null } : {};
+  const apply = (p, start) => { const map = {}; for (const l of picked()) map[l.id] = typeof p === 'function' ? p(l) : p; run({ t: 'set', map, start }, true); if (start) $('#undo').disabled = false; paint(); panel(); };
+  const change = (k, v, start, base) => k === 'int' ? apply(l => { const max = base && Math.max(...Object.values(base)); return { int: ratio && sel.size > 1 && max > 0 ? base[l.id] * v / max : v, ...(v > 0 ? { on: true } : {}) }; }, start) : apply(l => k === 'cct' || k === 'gm' ? l.cct ? { [k]: v, mode: 'cct', ...plain(l) } : {} : k === 'hue' || k === 'sat' ? l.color ? { [k]: v, mode: 'hsi', ...plain(l) } : {} : { [k]: v }, start);
+  const ints = () => Object.fromEntries(picked().map(l => [l.id, E.values[l.id].int]));
+  function sliders() {
+    for (const k of ['int', 'cct', 'gm', 'hue', 'sat', 'speed']) { const e = $('#' + k); let base; e.addEventListener('input', () => { const first = active !== k; if (first) { active = k; base = ints(); } change(k, +e.value, first, base); }); e.addEventListener('change', () => { active = null; panel(); }); }
+    $('#gm').style.setProperty('--t', 'linear-gradient(90deg,#d95fc4,#eee 50%,#5fcf6a)'); $('#hue').style.setProperty('--t', 'linear-gradient(90deg,red,#ff0,lime,cyan,blue,#f0f,red)');
+    $('#master').oninput = e => { active = 'master'; $('#master-o').value = e.target.value + '%'; run({ t: 'master', v: e.target.value }, true); paint(); fills(); }; $('#master').onchange = () => { active = null; };
+  }
+  const DO = {
+    unsolo: () => run({ t: 'solo' }), group: () => sel.size ? form('그룹 만들기', field('q-name', '이름', '그룹 ' + (E.p.groups.length + 1)) + `<p>${picked().map(l => esc(l.name)).join(', ')}</p>`, () => run({ t: 'group.save', name: $('#q-name').value, ids: [...sel] })) : toast('그룹에 넣을 조명을 먼저 선택하세요.'),
+    keep: () => { const l = picked().find(x => tab === 'hsi' || E.values[x.id].mode === 'hsi' ? x.color : x.cct); if (l && run({ t: 'color.save', id: l.id }, true)) { panel(); toast('내 색에 저장했습니다. 길게 누르면 지울 수 있습니다.'); } }, photo,
+    place: () => { const u = E.lights.filter(l => !E.p.plot.pos[l.id]); u.forEach((l, i) => run({ t: 'plot.light', id: l.id, x: .12 + .19 * (i % 5), y: .12 + .14 * Math.floor(i / 5), r: 90 }, true)); draw(); },
+    scene: () => form('씬 저장', field('q-name', '이름', '씬 ' + (E.p.scenes.length + 1)) + fadeSel(0), () => run({ t: 'scene.save', name: $('#q-name').value, fade: $('#q-fade').value })),
+    report: () => give('조명 기록', `${E.p.name.replace(/[^\p{L}\p{N} _-]/gu, '')}-조명기록-${today()}.txt`, E.report()), circ: () => editCircuit(), night: () => run({ t: 'settings', v: { night: !E.settings.night } }), fxmode: () => run({ t: 'settings', v: { builtinFx: !E.settings.builtinFx } }),
+    speed: () => { const o = ['safe', 'normal', 'fast']; run({ t: 'settings', v: { speed: o[(o.indexOf(E.settings.speed) + 1) % 3] } }); }, manage, projects, backup, help, power, ab, prefs, discover, lock: () => lock(),
+    okt: () => { okTake = !okTake; drawLog(); }, rec: () => { const s = { ...E.p.slate }; if (run({ t: 'take.save', ok: okTake })) { okTake = false; drawLog(); BR.haptic('success'); toast(`S${s.scene} · C${s.cut} · T${s.take} 기록했습니다.`); } }
+  };
+  function go(v) { if (innerWidth < 820 && view !== v) $('#panel').classList.toggle('mini', v === 'plot' || innerHeight < 700); view = v; draw(); $('#v-' + view).scrollTop = 0; }
+  function clicks() {
+    let hold, held = false; const HOLD = '#groups [data-g],[data-pal]';
+    document.addEventListener('pointerdown', e => { const b = e.target.closest(HOLD); held = false; if (!b || b.dataset.g === '*') return; hold = setTimeout(() => { held = true; BR.haptic('medium'); if (b.dataset.pal) { run({ t: 'color.del', id: b.dataset.pal }, true); panel(); toast('저장한 색을 지웠습니다.'); } else editGroup(b.dataset.g); }, 550); });
+    for (const v of ['pointerup', 'pointercancel', 'scroll']) document.addEventListener(v, () => clearTimeout(hold), true); document.addEventListener('contextmenu', e => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
+    document.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b || D.contains(b)) return; if (held) { held = false; return; } const d = b.dataset, t = b.closest('.tile');
+      if (t) { const id = t.dataset.id; BR.haptic(); if (b.classList.contains('pw')) run({ t: 'set', start: true, map: { [id]: { on: !E.values[id].on } } }); else { sel.has(id) ? sel.delete(id) : sel.add(id); tab = null; paint(); panel(); if (sel.has(id) && innerWidth < 820) requestAnimationFrame(() => t.scrollIntoView({ block: 'nearest' })); } }
+      else if (d.v) go(d.v); else if (d.do) DO[d.do]();
+      else if (d.g) { sel = new Set(b.getAttribute('aria-pressed') === 'true' ? [] : ids(d.g)); tab = null; paint(); panel(); }
+      else if (d.tab) { tab = d.tab; if (tab !== 'fx') apply(l => (tab === 'hsi' ? l.color : l.cct) ? { mode: tab, fx: null } : {}, true); else panel(); }
+      else if (d.num) { const el = $('#' + d.num); form({ int: '밝기 (%)', cct: '색온도 (K)', gm: '그린(+) / 마젠타(−)', hue: '색상 (0~360°)', sat: '채도 (%)', speed: '효과 속도' }[d.num], `<div class="step"><button type="button" data-s="-1" aria-label="내리기">−</button><input id="q-num" type="text" inputmode="${d.num === 'gm' ? 'text' : 'decimal'}" aria-label="값" value="${esc(+el.value)}"><button type="button" data-s="1" aria-label="올리기">+</button></div>`, () => { const v = parseFloat($('#q-num').value.replace(',', '.')); if (!Number.isFinite(v)) { toast('숫자를 입력하세요.'); return false; } change(d.num, Math.min(+el.max, Math.max(+el.min, v)), true, ints()); }); $('#q-num').select(); const st = { cct: 100, gm: 10, speed: 5 }[d.num] || 1; for (const x of D.querySelectorAll('[data-s]')) x.onclick = () => { const v = Math.min(+el.max, Math.max(+el.min, (parseFloat($('#q-num').value) || 0) + st * x.dataset.s)); $('#q-num').value = v; change(d.num, v, true, ints()); }; }
+      else if (d.k) apply(l => l.cct ? { cct: +d.k, mode: 'cct', ...plain(l) } : {}, true); else if (d.gel) apply(l => l.cct ? { cct: gel(E.values[l.id].cct, +d.gel), mode: 'cct', ...plain(l) } : {}, true);
+      else if (d.h) { const [h, s] = d.h.split(',').map(Number); apply(l => l.color ? { hue: h, sat: s, mode: 'hsi', ...plain(l) } : {}, true); } else if (d.pal) { const x = E.palette.find(k => k.id === d.pal); if (x) apply(l => (x.mode === 'hsi' ? l.color : l.cct) ? { ...x, id: undefined, ...plain(l) } : {}, true); }
+      else if ('fx' in d) { tab = 'fx'; apply({ fx: d.fx || null, ...(d.fx ? { on: true } : {}) }, true); }
+      else if (d.prop) run({ t: 'plot.add', kind: d.prop, name: PROPS[d.prop] }); else if (d.scene) { BR.haptic('medium'); tab = null; run({ t: 'scene.go', id: d.scene }); } else if (d.sedit) editScene(d.sedit); else if (d.cue) { BR.haptic('medium'); tab = null; run({ t: 'cue', by: +d.cue }); }
+      else if (d.tedit) editTake(d.tedit);
+      else if (b.id === 'black') { BR.haptic('heavy'); run({ t: 'blackout', v: !E.blackout }); } else if (b.id === 'undo') run({ t: 'undo' }); else if (b.id === 'clear') { sel.clear(); pick = null; tab = null; draw(); } else if (b.id === 'fold') $('#panel').classList.toggle('mini'); else if (b.id === 'etc') etc(); else if (b.id === 'add') discover(); else if (b.id === 'link') { const no = manual(); no.length ? menu('조명 연결', no.map(k => [BRANDS[k].label + ' 조명 고르기', () => reach(k)])) : manage(); } else if (b.id === 'proj') projects(); else if (b.id === 'map') go(view === 'plot' ? 'lights' : 'plot');
+    });
+  }
+  function lock() { const s = $('#shield'), b = s.querySelector('button'); s.hidden = false; let t0 = 0, r; const step = () => { const p = Math.min(1, (now() - t0) / 900); b.style.setProperty('--p', p * 100 + '%'); if (p >= 1) { s.hidden = true; b.style.setProperty('--p', '0%'); BR.haptic('success'); } else r = requestAnimationFrame(step); }; b.onpointerdown = () => { t0 = now(); step(); }; b.onpointerup = b.onpointercancel = b.onpointerleave = () => { cancelAnimationFrame(r); b.style.setProperty('--p', '0%'); }; }
+
+  // ── 시작 ──
+  let loop; async function start(s) {
+    clearInterval(loop); E = new Engine(s); const nets = (s && s.networks) || {}; let bt = BR.bt;
+    if (!BR.real) { for (const k in BRANDS) if (!nets[k]) nets[k] = LRMesh.Mesh.create(); bt = LRSim.stage(E, nets, { delay: 0, advert: 700 }); window.LRWorld = bt; ['b7c', 'pt15x'].forEach((m, i) => bt.add('new' + i, m)); }
+    hub = new Hub(E, bt, { networks: nets, onSave: later, fast: !BR.real, onChange: v => { if (v) { later(); if (!active) draw(); else paint(); } else { links(); paint(); } } }); window.LRApp = { E, hub }; shape = '';
+    loop = setInterval(async () => { try { const f = E.frame(now()); out = f; await hub.tick(); if (E.animating && now() - last > 66) { last = now(); paint(); } } catch (e) { console.error(e); } }, 25); out = E.frame(now()); draw();
+  }
+  $('#undo').innerHTML = ic('undo'); $('#map').innerHTML = ic('plot'); $('#etc').innerHTML = ic('more'); $('#clear').innerHTML = ic('x'); $('#nav').innerHTML = [['lights', '조명'], ['scenes', '씬'], ['log', '기록'], ['tools', '더보기']].map(([k, n]) => `<button data-v="${k}">${ic(k === 'tools' ? 'more' : k)}<span>${n}</span></button>`).join('');
+  if (innerHeight < 700 && innerWidth < 820) $('#panel').classList.add('mini');
+  sliders(); clicks(); plotEvents(); addEventListener('resize', () => E && (panel(), paint())); for (const v of ['pagehide', 'visibilitychange']) addEventListener(v, () => { if (dirty) store(); }); BR.on('background', () => { if (dirty) store(); });
+  BR.load().then(s => start(s || (BR.real ? null : sample()))).then(() => { if (!BR.real && E.light('n1')) { sel = new Set(['n1', 'n2'].filter(i => E.light(i))); draw(); } }).catch(e => {
+    // 저장 내용을 읽지 못했을 때 빈 상태로 시작하면 조명 키를 덮어쓰므로 멈추고 알립니다.
+    D.dataset.hold = 1; D.innerHTML = '<h2>저장된 내용을 열 수 없습니다</h2><p>조명 키를 지키기 위해 아무것도 바꾸지 않았습니다. 앱을 완전히 닫았다가 다시 열어 보세요.</p><p id="q-why"></p>'; $('#q-why').textContent = e.message; D.showModal();
+  });
+})();

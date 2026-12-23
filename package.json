@@ -1,0 +1,11 @@
+{
+  "name": "light-remote",
+  "private": true,
+  "scripts": {
+    "build": "python3 tools/build.py",
+    "test": "npm run build && node test/crypto.test.js && node test/mesh.test.js && node test/hub.test.js && node test/ui.test.js && node test/native.test.js && node test/web.test.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  }
+}

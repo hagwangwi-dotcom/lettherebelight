@@ -1,0 +1,60 @@
+const { Engine, sample, gel, rgbToHs } = require('../web/engine.js'), { Hub } = require('../web/hub.js'), { SimBT, stage } = require('../web/sim.js'), { Mesh } = require('../web/mesh.js'), { MODELS } = require('../web/brands.js'), a = require('assert');
+const wait = ms => new Promise(r => setTimeout(r, ms)); let n = 0; const ok = (name, c, x) => { if (!c) { console.error('FAIL', name, JSON.stringify(x)); process.exitCode = 1; } else { n++; console.log('ok  ', name); } };
+const same = (s, o, l) => (o.on ? s.on : !s.on || s.int === 0) && (!o.on || o.fx || (Math.abs(s.int - o.int) < .11 && s.mode === o.mode && (o.mode === 'hsi' ? s.hue === o.hue && s.sat === o.sat : !l.cct || s.cct === o.cct)));
+const run = hub => { const t = setInterval(() => hub.tick().catch(e => { console.error('tick', e); process.exitCode = 1; }), 10); return () => clearInterval(t); };
+const wrong = (e, w) => { const f = e.frame(Date.now()); return e.lights.filter(l => !e.phoneFx(l) && !same(w.get('sim-' + l.id).s, f[l.id], l)).map(l => [l.name, w.get('sim-' + l.id).s, f[l.id]]); };
+const make = (opts, st) => { const e = new Engine(st || sample()), nets = { sidus: Mesh.create(), nanlite: Mesh.create() }, w = stage(e, nets, opts), hub = new Hub(e, w, { networks: nets, fast: true }); return { e, w, hub, nets, stop: run(hub) }; };
+const settle = async (e, w, ms) => { const t = Date.now(); while (Date.now() - t < ms) { await wait(60); if (!wrong(e, w).length) return Date.now() - t; } return -1; };
+
+(async () => {
+  // 1. 새 조명 등록 13종 전부
+  { const e = new Engine(), w = new SimBT({ delay: 0, advert: 60 }), hub = new Hub(e, w, { fast: true }), stop = run(hub), steps = []; hub.discover = true;
+    Object.keys(MODELS).forEach(k => w.add('x' + k, k)); await wait(200);
+    ok('주변의 새 조명 13대 발견', hub.found().length === 13, hub.found().length); ok('이름으로 Aputure·amaran 기종 자동 인식', hub.found().filter(f => f.model).length === 10 && hub.found().filter(f => f.brand === 'nanlite').length === 3, hub.found());
+    let bad = null; for (const k of Object.keys(MODELS)) { try { await hub.pair('x' + k, k, '', s => steps.push(s)); } catch (x) { bad = [k, x.message]; break; } }
+    ok('13개 기종 모두 등록·설정 완료', !bad && e.lights.length === 13 && e.lights.every(l => l.node.ready) && w.lights.every(l => l.bound), bad);
+    ok('등록 후 조명 상태를 읽어 옴(켜진 채 유지)', await (async () => { await wait(1800); return e.lights.every(l => e.values[l.id].on && e.values[l.id].int === 20) && w.lights.every(l => l.s.on && l.s.int === 20); })(), e.values);
+    const map = {}; e.lights.forEach((l, i) => { map[l.id] = { on: true, int: 10 + i * 5, ...(l.color && i % 2 ? { mode: 'hsi', hue: i * 20, sat: 70 } : { mode: 'cct', cct: 4300 }) }; }); e.do({ t: 'set', map }, Date.now()); await wait(3500);
+    const f = e.frame(Date.now()), miss = e.lights.filter(l => !same(w.get('x' + l.model).s, f[l.id], l)); ok('기종별 색과 밝기가 정확히 도착', !miss.length, miss.map(l => [l.model, w.get('x' + l.model).s, f[l.id]]));
+    const l = e.lights.find(x => x.model === 'b7c'), freed = await hub.remove(l.id); await wait(60); ok('조명 해제하면 초기화되어 다른 앱에서 등록 가능', freed && !w.get('xb7c').net && e.lights.length === 12); stop(); w.scan(false); ok('잘못된 명령 없음', !w.errors.length, w.errors.slice(0, 3)); }
+
+  // 2. 앱을 켜도 조명이 바뀌지 않는다. 본체에서 바꾼 값은 화면이 따라간다
+  { const st = sample(), t = make({ delay: 0 }, st); t.w.get('sim-a1').s.int = 12; t.w.get('sim-a1').s.cct = 3200; const before = t.w.lights.map(l => JSON.stringify(l.s)); await wait(1500);
+    ok('앱을 켜도 조명은 그대로', t.w.lights.every((l, i) => l.id === 'sim-a9' || JSON.stringify(l.s) === before[i]), 0); ok('본체에서 바꾼 값이 화면에 반영', t.e.values.a1.int === 12 && t.e.values.a1.cct === 3200, t.e.values.a1);
+    for (let i = 0; i < 90 && !t.hub.status(t.e.light('a10')).battery; i++) await wait(100); ok('배터리 표시', t.hub.status(t.e.light('a10')).battery > 0, t.hub.status(t.e.light('a10')));
+    // 3. 씬, 소등, 솔로
+    t.e.do({ t: 'scene.go', id: 's1' }, Date.now()); let ms = await settle(t.e, t.w, 5000); ok(`씬 전환 완료 (${ms}ms)`, ms >= 0, wrong(t.e, t.w));
+    const t0 = Date.now(); t.e.do({ t: 'blackout', v: true }, t0); while (t.w.lights.some(l => l.s.on && l.s.int > 0) && Date.now() - t0 < 3000) await wait(5); const off = Date.now() - t0; ok(`전체 소등 (13대 ${off}ms)`, off < 300, off);
+    await wait(500); t.e.do({ t: 'blackout', v: false }, Date.now()); ms = await settle(t.e, t.w, 5000); ok(`소등 해제 후 원래대로 (${ms}ms)`, ms >= 0, wrong(t.e, t.w));
+    { let left = 0; for (let k = 0; k < 8; k++) { t.e.do({ t: 'blackout', v: true }, Date.now()); await wait(15 + k * 12); t.e.do({ t: 'blackout', v: false }, Date.now()); if (await settle(t.e, t.w, 2500) < 0) left++; } ok('소등을 눌렀다 바로 풀어도 모두 다시 켜짐', !left, wrong(t.e, t.w)); }
+    t.e.do({ t: 'solo', ids: ['a1'] }, Date.now()); ms = await settle(t.e, t.w, 4000); ok('선택 조명만 켜기', ms >= 0 && t.w.lights.filter(l => l.s.on && l.s.int > 0).length === 1, wrong(t.e, t.w)); t.e.do({ t: 'solo' }, Date.now());
+    t.e.do({ t: 'scene.go', id: 's3', fade: 1 }, Date.now()); await wait(1100); ms = await settle(t.e, t.w, 5000); ok('페이드 끝값 정확', ms >= 0, wrong(t.e, t.w)); await wait(300); ok('내장 효과 시작', t.w.get('sim-a9').s.fx === 5 || t.e.values.a9.fx === 'candle', t.w.get('sim-a9').s);
+    // 4. 연결 끊김
+    const conn = [...t.w.conn.keys()]; ok('제조사별로 한 대씩 연결', conn.length === 2, conn); conn.forEach(i => t.w.drop(i)); t.e.do({ t: 'set', map: { a2: { int: 77 }, n1: { int: 33 } } }, Date.now()); ms = await settle(t.e, t.w, 8000); ok(`연결이 끊겨도 다시 붙어 밀린 조작 반영 (${ms}ms)`, ms >= 0, wrong(t.e, t.w));
+    const px = [...t.w.conn.keys()].find(i => /sim-a/.test(i)); t.w.power(px, false); t.e.do({ t: 'set', map: { [px === 'sim-a2' ? 'a6' : 'a2']: { int: 41 } } }, Date.now()); await wait(2500); ok('연결된 조명의 전원이 꺼지면 다른 조명으로 갈아탐', t.w.get(px === 'sim-a2' ? 'sim-a6' : 'sim-a2').s.int === 41, t.hub.links.sidus.state);
+    t.w.radio(false); await wait(100); ok('블루투스 꺼짐 감지', t.hub.status(t.e.light('a1')).s === 'bt'); t.w.radio(true); await wait(1500); ok('블루투스 켜면 자동 복구', t.hub.links.sidus.state === 'ready' && t.hub.links.nanlite.state === 'ready'); t.stop(); t.w.scan(false); ok('잘못된 명령 없음(운용)', !t.w.errors.length, t.w.errors.slice(0, 3)); }
+
+  // 상태 응답이 도착하는 바로 그 순간에 조작해도 되돌아가지 않는다
+  { const t = make({ delay: 0 }); await wait(1500); const link = t.hub.links.sidus, C = require('../web/crypto.js'), B = require('../web/brands.js'), l = t.e.light('a1'), s = t.w.get('sim-a1'); await wait(400); const old = s.net.access(link.mesh.s.src, B.sidus.cct(700, 5600, 0), null, s.addr).pdus[0]; t.e.do({ t: 'set', map: { a1: { int: 42.5 } } }, Date.now()); await link.onData(old); ok('응답과 조작이 겹쳐도 조작이 이김', t.e.values.a1.int === 42.5, t.e.values.a1); await wait(500); ok('겹친 조작도 조명에 도착', s.s.int === 42.5, s.s); t.stop(); t.w.scan(false); }
+  // 연결이 이뤄지는 도중 아무 때나 끊겨도 멈추지 않는다
+  { const t = make({ delay: 1, advert: 50 }); await wait(1000); for (let k = 0; k < 120; k++) { for (const i of [...t.w.conn.keys()]) t.w.drop(i); await wait(420 + k % 40); } t.e.do({ t: 'scene.go', id: 's1' }, Date.now()); const ms = await settle(t.e, t.w, 9000); ok(`연결 도중 끊김 120회 뒤에도 정상 (${ms}ms)`, ms >= 0, [t.hub.links.sidus.state, t.hub.links.sidus.id]);
+    const link = t.hub.links.sidus; link.id = null; t.e.do({ t: 'scene.go', id: 's2', fade: 0 }, Date.now()); ok('연결됐다고 착각해도 스스로 복구', await settle(t.e, t.w, 6000) >= 0, link.state); t.stop(); t.w.scan(false); }
+  // 5. 전파가 나쁜 현장: 무선 패킷 25% 유실
+  { const t = make({ delay: 0, loss: .25 }); await wait(2500); let miss = 0; for (let k = 0; k < 6; k++) { t.e.do({ t: 'scene.go', id: ['s1', 's2', 's4'][k % 3], fade: 0 }, Date.now()); await wait(4500); miss += wrong(t.e, t.w).length; } ok(`패킷 25% 유실에서도 씬 6회 전환, 어긋난 조명 ${miss}/78`, miss <= 8, wrong(t.e, t.w)); t.stop(); t.w.scan(false); }
+  // 6. 슬라이더를 계속 움직이는 동안의 지연
+  { const t = make({ delay: 0 }); await wait(1500); const ids = ['a1', 'a2', 'a5', 'a6']; for (let k = 0; k < 60; k++) { t.e.do({ t: 'set', map: Object.fromEntries(ids.map(i => [i, { on: true, int: k }])) }, Date.now()); await wait(20); } const ms = await settle(t.e, t.w, 3000); ok(`4대를 끌어도 손 뗀 뒤 ${ms}ms 안에 맞춰짐`, ms >= 0 && ms < 600, ms); t.stop(); t.w.scan(false); }
+
+  // 7. 아이폰+아이패드 동시 사용: 같은 키, 다른 발신 주소
+  { const st = sample(), e1 = new Engine(st), nets = { sidus: Mesh.create(), nanlite: Mesh.create() }, w = stage(e1, nets, { delay: 0 }), h1 = new Hub(e1, w, { networks: nets, fast: true }), s1 = run(h1), n2 = JSON.parse(JSON.stringify(nets)); for (const k in n2) { n2[k].src = Mesh.source(); n2[k].seq = 1; }
+    const e2 = new Engine(JSON.parse(JSON.stringify(e1.save()))), w2 = Object.create(w), h2 = new Hub(e2, w2, { networks: n2, fast: true }), s2 = run(h2); await wait(2000); e2.do({ t: 'set', map: { a2: { int: 64 } } }, Date.now()); await wait(400); e1.do({ t: 'set', map: { a6: { int: 18 } } }, Date.now()); await wait(9000);
+    ok('두 기기가 함께 조작하고 서로의 변경을 따라감', w.get('sim-a2').s.int === 64 && w.get('sim-a6').s.int === 18 && e1.values.a2.int === 64 && e2.values.a6.int === 18, [e1.values.a2, e2.values.a6]); s1(); s2(); w.scan(false); w2.scan(false); }
+
+  // 8. 등록 도중 실패
+  { const e = new Engine(), w = new SimBT({ delay: 0, advert: 60 }), hub = new Hub(e, w, { fast: true }), stop = run(hub); hub.discover = true; w.add('q', 'mcpro'); await wait(120); const p = hub.pair('q', 'mcpro', '', s => { if (/암호/.test(s)) w.power('q', false); }).then(() => null, x => x.message); const m = await p; ok('등록 중 전원이 꺼지면 안내 후 원상 복구', m && !e.lights.length && !hub.pairing, m); w.power('q', true); await wait(200); ok('다시 시도하면 등록 성공', await hub.pair('q', 'mcpro', '', () => {}).then(l => l.node.ready, x => x.message) === true); stop(); w.scan(false); }
+
+  // 9. 계산
+  ok('젤 환산: 5600K + 풀 CTO ≈ 2960K', Math.abs(gel(5600, 159) - 2960) < 20, gel(5600, 159)); ok('사진 색 변환', JSON.stringify(rgbToHs(255, 0, 128)) === '{"hue":330,"sat":100}', rgbToHs(255, 0, 128));
+  { const e = new Engine(sample()), c = e.power(); ok('회로 부하 계산', c[0].max === e.lights.filter(l => l.circuit === 'c1').reduce((x, l) => x + l.watt, 0) && c[0].cap === 3520, c.map(x => [x.max, x.level])); ok('기록 내보내기', /S#12 C#3 T2 OK/.test(e.report()));
+    let threw = 0; for (const t of ['scene.go', 'scene.edit', 'take.go', 'light.edit', 'identify', 'group.edit']) try { e.do({ t, id: '없음' }, 0); } catch (x) { threw += /삭제/.test(x.message); } ok('없는 항목 조작은 안내문', threw === 6); e.do({ t: 'set', map: { a1: { int: 'abc', cct: 99999, gm: -900 }, zz: { int: 1 } } }, 0); ok('이상한 값은 범위 안으로', e.values.a1.int === 70 && e.values.a1.cct === 10000 && e.values.a1.gm === -100, e.values.a1); }
+  console.log(n + '개 통과'); process.exit();
+})().catch(x => { console.error(x); process.exit(1); });
