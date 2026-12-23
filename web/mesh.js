@@ -83,7 +83,8 @@
       const p = this.openNetwork(body); if (!p || p.src === self) return null;
       const b0 = p.lower[0];
       if (p.ctl) return p.dst === self && b0 === 0 && p.lower.length >= 7 ? { ack: true, src: p.src, zero: (rd(p.lower, 1, 2) >> 2) & 0x1fff, block: rd(p.lower, 3, 4) } : null;
-      if (p.dst !== self && p.dst < 0xC000) return null;
+      const other = p.src >= 0x7000 && p.src < 0x8000; // 같은 네트워크를 쓰는 다른 휴대폰이 조명에 보낸 명령
+      if (p.dst !== self && p.dst < 0xC000 && (me || !other || !(b0 & 64) || b0 & 128)) return null;
       const akf = b0 & 64; if (akf && (b0 & 63) !== this.aid) return null;
       const open = (up, seq, n) => {
         const key = akf ? this.app : this.devKeys.get(me ? self : p.src); if (!key) return null;
@@ -92,7 +93,7 @@
       const fresh = seq => { const now = p.iv * 0x1000000 + seq, was = this.last.get(p.src); if (was != null && now <= was) return false; this.last.set(p.src, now); return true; };
       if (!(b0 & 128)) {
         const msg = open(p.lower.subarray(1), p.seq, 4);
-        return msg && fresh(p.seq) ? { src: p.src, dst: p.dst, msg, dev: !akf } : null;
+        return msg && fresh(p.seq) ? { src: p.src, dst: p.dst, msg, dev: !akf, other } : null;
       }
       const h = rd(p.lower, 1, 3), zero = (h >> 10) & 0x1fff, o = (h >> 5) & 31, n = h & 31, id = p.src + ':' + zero;
       const ack = block => p.dst === self ? this.control(p.src, 0, cat(be(zero * 4, 2), be(block, 4)), me) : null;

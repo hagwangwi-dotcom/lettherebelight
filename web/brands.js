@@ -44,15 +44,20 @@
     off: () => sidus.power(false),
     // 원하는 값(o)에 맞추려면 다음에 무엇을 보내야 하는지. sh: 마지막으로 보낸 값
     plan(l, o, sh) {
-      if (!o.on) return sh.on === false ? null : { set: { on: false }, msg: sidus.power(false), urgent: true };
-      if (sh.on !== true) return { set: { on: true, look: '' }, msg: sidus.power(true), urgent: true };
-      const i = Math.round(o.int * 10);
-      if (o.fx) { const look = 'fx' + o.fx + i; return sh.look === look ? null : { set: { look, wasFx: true }, msg: sidus.effect(o.fx, i) }; }
-      if (sh.wasFx) return { set: { wasFx: false, look: '' }, msg: sidus.effectOff() };
+      if (!o.on) return sh.on === false ? null : { set: { on: false, pre: 0 }, msg: sidus.power(false), urgent: true };
+      const i = Math.round(o.int * 10), plain = () => o.mode === 'hsi' ? sidus.hsi(i, o.hue, o.sat) : l.cct ? sidus.cct(i, o.cct, l.flipGm ? -o.gm : o.gm) : sidus.bright(i);
+      // 그냥 켜면 마지막 밝기로 번쩍하므로 값을 먼저 맞춰 둡니다. 예전 밝기가 더 높았으면 유실에 대비해 두 번. 켠 뒤에 다시 한 번 맞춥니다.
       const gm = l.flipGm ? -o.gm : o.gm, look = o.mode === 'hsi' ? `h${i},${o.hue},${o.sat}` : l.cct ? `c${i},${o.cct},${gm}` : 'b' + i;
+      // 조명이 이미 이 값을 갖고 있는 것이 확인됐으면(소등 해제 등) 켜기만 하면 됩니다.
+      if (sh.on !== true && !o.fx && sh.sure === look) return { set: { on: true, look, pre: 0, sure: null }, msg: sidus.power(true), urgent: true };
+      if (sh.on !== true && (sh.pre || 0) < (sh.lum <= i ? 1 : 2)) return { set: { pre: (sh.pre || 0) + 1 }, msg: plain(), urgent: true };
+      if (sh.on !== true) return { set: { on: true, look: '', pre: 0 }, msg: sidus.power(true), urgent: true };
+      if (o.fx) { const look = 'fx' + o.fx + i; return sh.look === look ? null : { set: { look, wasFx: true, sure: null, blind: 3 }, msg: sidus.effect(o.fx, i) }; }
+      if (sh.wasFx) return { set: { wasFx: false, look: '', blind: 3 }, msg: sidus.effectOff() };
       if (sh.look === look) return null;
-      return { set: { look }, msg: o.mode === 'hsi' ? sidus.hsi(i, o.hue, o.sat) : l.cct ? sidus.cct(i, o.cct, gm) : sidus.bright(i) };
+      return { set: { look, lum: i, sure: null }, msg: plain() };
     },
+    isSet: m => m.length > 10 && m[0] === 0x26 && !!(m[10] & 128),
     decode(m) {
       if (m.length < 11 || m[0] !== 0x26) return null;
       const b = m.subarray(1, 11); if (b[0] !== ((b.reduce((a, x) => a + x, 0) - b[0]) & 255)) return null;
@@ -84,6 +89,7 @@
       if (m === 3 && sh.sat !== o.sat) return { set: { sat: o.sat }, msg: nanlite.set(12, o.sat * 256) };
       return sh.int !== i ? bright() : null;
     },
+    isSet: m => m.length > 5 && m[0] === 0xC1 && m[4] === 0x20,
     decode(m, l) {
       if (m.length < 3 || m[0] !== 0xC1 || m[1] !== 0x11 || m[2] !== 0x11) return null;
       const p = m.subarray(3); if (p.length < 21) return { other: p[2] };

@@ -34,7 +34,7 @@
       if (!this.powered || !this.net || (pdu[0] & 63) !== 0) return;
       const r = this.net.receive(pdu, this.addr); if (!r) return;
       if (r.reply) this.w.spread(this, r.reply); if (!r.msg) return;
-      const m = r.msg, say = (x, key) => { for (const p of this.net.access(r.src, x, key, this.addr).pdus) this.w.spread(this, p); };
+      const m = r.msg, say = (x, key) => { const a = this.net.access(r.src, x, key, this.addr); for (const p of a.pdus) this.w.spread(this, p); if (a.n) this.w.later(() => { if (this.net && this.powered) for (let o = 0; o <= a.n; o++) this.w.spread(this, a.again(o)); }, 200); }; // 긴 응답은 한 번 더 보냅니다
       if (r.dev) {
         const key = unhex(this.devKey);
         if (m[0] === 0x80 && m[1] === 0x08) { const ven = this.sidus ? [0x11, 2, 0, 0] : [0x11, 0x11, 0x11, 0x11]; say(cat([2, 0], [0x11, 2, 1, 2, 0x33, 0x33, 0x69, 0, 10, 0], [0, 0, 4, 1], [0, 0, 2, 0, 3, 0, 0, 0x10], ven), key); }
@@ -48,6 +48,8 @@
       if (this.sidus) {
         const b = m.subarray(1), bits = b.reduceRight((v, x) => (v << 8n) | BigInt(x), 0n), g = (at, n) => Number((bits >> BigInt(at)) & ((1n << BigInt(n)) - 1n)), c = b[9];
         if (b[0] !== (b.reduce((a, x) => a + x, 0) - b[0]) % 256) { this.w.errors.push('체크섬 오류'); return; }
+        // 꺼져 있을 때 값을 받으면: 저장만(기본), 무시, 켜짐. 실제 조명이 어느 쪽인지 모르므로 시험에서 모두 돌립니다.
+        const sets = c === 0x8f || c === 0x82 || c === 0x81; if (sets && !s.on && this.w.o.asleep === 'ignore') return; if (sets && this.w.o.asleep === 'wake') s.on = true;
         if (c === 0x8c) s.on = b[8] === 1;
         else if (c === 0x8f) s.int = g(62, 10) / 10;
         else if (c === 0x82) { if (!this.m.cct) this.w.errors.push(this.model + ': 색온도 명령을 받을 수 없는 기종'); Object.assign(s, { mode: 'cct', int: g(62, 10) / 10, cct: g(52, 10) * 10 + (g(42, 1) ? 10000 : 0), gm: (g(45, 7) - 10) * 10, fx: null }); }
@@ -87,6 +89,8 @@
       const pdu = c.join(unhex(h)); if (!pdu) return;
       if (char === '2adb') return this.later(() => l.prov(pdu));
       this.later(() => this.lights.forEach(x => { if (x === l || Math.random() >= this.o.loss) x.hear(pdu); }));
+      // 다른 휴대폰이 붙은 조명도 이 명령을 중계해 줍니다(deaf면 안 해 줌).
+      if (!this.o.deaf && l.net && (pdu[0] & 63) === 0) for (const i of this.conn.keys()) { const x = this.get(i); if (i !== id && x && x.net && x.net.k.nid === l.net.k.nid && Math.random() >= this.o.loss) this.later(() => x.notify(pdu)); }
     }
     spread(from, pdu) { for (const id of this.conn.keys()) { const l = this.get(id); if (l && l.net && from.net && l.net.k.nid === from.net.k.nid && Math.random() >= this.o.loss) l.notify(pdu); } this.lights.forEach(x => x !== from && x.hear(pdu)); }
     power(id, on) { const l = this.get(id); l.powered = on; if (!on) { l.hello = false; this.drop(id); } }

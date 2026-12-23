@@ -21,7 +21,7 @@
   function color(o) { if (o.mode === 'hsi') return `hsl(${o.hue} 100% ${100 - o.sat * .45}%)`; let [r, g, b] = kelvin(o.cct); const m = (o.gm || 0) / 100; if (m > 0) { r *= 1 - m * .25; b *= 1 - m * .25; } else g *= 1 + m * .25; return `rgb(${r | 0} ${g | 0} ${b | 0})`; }
   const lamp = (l, o) => color(l.cct || o.mode === 'hsi' ? o : { mode: 'cct', cct: 5600, gm: 0 });
   const kGrad = (a, b) => `linear-gradient(90deg,${[0, .25, .5, .75, 1].map(t => color({ mode: 'cct', cct: a + (b - a) * t, gm: 0 })).join()})`;
-  const STAT = { none: '등록 안 됨', setup: '설정 덜 됨', lost: '응답 없음' };
+  const STAT = { none: '등록 안 됨', setup: '설정 덜 됨', lost: '응답 없음', lit: '켜져 있음' };
 
   // ── 그리기 ──
   function draw() {
@@ -42,7 +42,7 @@
   function paint() {
     if (view === 'lights') for (const t of $$('.tile')) {
       const id = t.dataset.id, l = E.light(id), v = E.values[id], o = out[id] && out[id].show; if (!l || !o) continue;
-      const st = hub.status(l), bad = STAT[st.s], on = v.on; t.classList.toggle('off', !on); t.classList.toggle('bad', !!bad);
+      const st = hub.status(l), bad = STAT[st.s], on = v.on; t.classList.toggle('off', !on); t.classList.toggle('bad', !!bad); t.classList.toggle('lit', st.s === 'lit'); t.classList.toggle('cut', on && !o.on);
       t.lastChild.style.cssText = `--c:${lamp(l, o)};--o:${o.on ? .62 + Math.sqrt(o.int / 100) * .38 : 0};--gl:${o.on ? Math.round(4 + o.int * .3) : 0}px`;
       const h = bad || (st.battery != null && st.battery <= 20 ? `배터리 ${st.battery}%` : on ? Math.round(v.int) + '%' : '꺼짐');
       const b = t.children[0], n = b.children[1]; if (n.textContent !== h) n.textContent = h; b.setAttribute('aria-pressed', sel.has(id)); t.children[1].setAttribute('aria-pressed', on);
@@ -56,7 +56,7 @@
     const b = $('#link'); let bad = false, m = '';
     if (!BR.real) m = '미리보기';
     if (hub.power === 'off' || hub.power === 'denied') { bad = true; m = hub.power === 'off' ? '블루투스가 꺼져 있음' : '블루투스 권한 필요'; }
-    else { const w = Object.entries(hub.links).filter(([, l]) => l.lights.length && l.state !== 'ready' && l.state !== 'pairing').map(([k]) => k === 'sidus' ? 'Aputure' : 'Nanlite'); if (w.length) { m = w.join('·') + ' 연결 중'; const no = manual(); if (no.length) { bad = true; m = no.map(k => k === 'sidus' ? 'Aputure' : 'Nanlite').join('·') + ' 연결하려면 누르기'; } }  const lost = E.lights.filter(l => hub.status(l).s === 'lost').length; if (!w.length && lost) { bad = true; m = `${lost}대 응답 없음`; } }
+    else { const w = Object.entries(hub.links).filter(([, l]) => l.lights.length && l.state !== 'ready' && l.state !== 'pairing').map(([k]) => k === 'sidus' ? 'Aputure' : 'Nanlite'); if (w.length) { m = w.join('·') + ' 연결 중'; const no = manual(); if (no.length) { bad = true; m = no.map(k => k === 'sidus' ? 'Aputure' : 'Nanlite').join('·') + ' 연결하려면 누르기'; } }  const lost = E.lights.filter(l => hub.status(l).s === 'lost').length; if (!w.length && lost) { bad = true; m = `${lost}대 응답 없음`; } else if (!w.length) { const lit = E.lights.filter(l => hub.status(l).s === 'lit').length; if (lit) { bad = true; m = `${lit}대가 아직 켜져 있음`; } } }
     b.textContent = m; b.classList.toggle('bad', bad);
   }
   // 웹에서 사용자가 직접 골라 줘야 연결되는 제조사
@@ -260,7 +260,7 @@
     for (const v of ['pointerup', 'pointercancel', 'scroll']) document.addEventListener(v, () => clearTimeout(hold), true); document.addEventListener('contextmenu', e => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
     document.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b || D.contains(b)) return; if (held) { held = false; return; } const d = b.dataset, t = b.closest('.tile');
-      if (t) { const id = t.dataset.id; BR.haptic(); if (b.classList.contains('pw')) run({ t: 'set', start: true, map: { [id]: { on: !E.values[id].on } } }); else { sel.has(id) ? sel.delete(id) : sel.add(id); tab = null; paint(); panel(); if (sel.has(id) && innerWidth < 820) requestAnimationFrame(() => t.scrollIntoView({ block: 'nearest' })); } }
+      if (t) { const id = t.dataset.id; BR.haptic(); if (b.classList.contains('pw') && hub.status(E.light(id)).s === 'lit') { hub.enforce(id); paint(); links(); } else if (b.classList.contains('pw')) run({ t: 'set', start: true, map: { [id]: { on: !E.values[id].on } } }); else { sel.has(id) ? sel.delete(id) : sel.add(id); tab = null; paint(); panel(); if (sel.has(id) && innerWidth < 820) requestAnimationFrame(() => t.scrollIntoView({ block: 'nearest' })); } }
       else if (d.v) go(d.v); else if (d.do) DO[d.do]();
       else if (d.g) { sel = new Set(b.getAttribute('aria-pressed') === 'true' ? [] : ids(d.g)); tab = null; paint(); panel(); }
       else if (d.tab) { tab = d.tab; if (tab !== 'fx') apply(l => (tab === 'hsi' ? l.color : l.cct) ? { mode: tab, fx: null } : {}, true); else panel(); }

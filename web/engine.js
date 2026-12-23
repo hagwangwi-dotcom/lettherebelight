@@ -28,7 +28,7 @@
     save() { const { lights, values, master, blackout, projects, cur, palette, circuits, settings } = this; return { v: 1, lights, values, master, blackout, projects, cur, palette, circuits, settings }; }
     get p() { return this.projects.find(p => p.id === this.cur); }
     light(id) { return this.lights.find(l => l.id === id); }
-    mark() { this.undo.push(copy(this.values)); if (this.undo.length > 40) this.undo.shift(); }
+    mark() { const p = this.p, s = p.scenes[p.at]; this.undo.push({ ...copy(this.values), _at: { p: p.id, s: s ? s.id : null } }); if (this.undo.length > 40) this.undo.shift(); }
 
     clean(l, v, p) {
       const o = Object.assign({}, v);
@@ -62,7 +62,7 @@
           if (c.start) this.mark();
           for (const [id, v] of Object.entries(c.map)) { const l = this.light(id); if (l) { delete this.fades[id]; this.values[id] = this.clean(l, this.values[id], v); } }
           break;
-        case 'undo': { const v = this.undo.pop(); if (v) for (const l of this.lights) if (v[l.id]) { delete this.fades[l.id]; this.values[l.id] = v[l.id]; } break; }
+        case 'undo': { const v = this.undo.pop(); if (v) for (const l of this.lights) if (v[l.id]) { delete this.fades[l.id]; this.values[l.id] = v[l.id]; } if (v && v._at.p === p.id) p.at = p.scenes.findIndex(s => s.id === v._at.s); if (v && v._master != null) this.master = v._master; break; } // 씬 위치와 전체 밝기도 함께 되돌립니다
         case 'master': this.master = Math.round(num(c.v, 0, 100, this.master)); break;
         case 'blackout': this.blackout = !!c.v; break;
         case 'solo': this.solo = c.ids && ids(c.ids).length ? ids(c.ids) : null; break;
@@ -87,7 +87,7 @@
         case 'take.save': p.takes.unshift({ id: uid(), ...p.slate, note: text(c.note, '', 300), ok: !!c.ok, time: c.time || Date.now(), master: this.master, values: copy(this.values) }); p.slate = { ...p.slate, take: Math.min(999, p.slate.take + 1) }; break;
         case 'take.edit': { const k = need(p.takes, c.id); if ('note' in c) k.note = text(c.note, '', 300); if ('ok' in c) k.ok = !!c.ok; break; }
         case 'take.del': p.takes = p.takes.filter(k => k.id !== c.id); break;
-        case 'take.go': { const k = need(p.takes, c.id); this.recall(k.values, 0, now); this.master = k.master; break; }
+        case 'take.go': { const k = need(p.takes, c.id); const was = this.master; this.recall(k.values, 0, now); this.undo[this.undo.length - 1]._master = was; this.master = k.master; break; }
 
         case 'plot.light': if (this.light(c.id)) p.plot.pos[c.id] = { x: num(c.x, 0, 1, .5), y: num(c.y, 0, 1, .5), r: Math.round(num(c.r, -720, 720, 90)) % 360 }; break;
         case 'plot.add': p.plot.props.push({ id: uid(), kind: c.kind, x: .5, y: .5, r: 0, name: text(c.name, '', 12) }); break;
@@ -125,7 +125,9 @@
     // 조명 본체나 다른 기기에서 바뀐 값을 화면에 반영합니다(명령을 내보내지 않음).
     adopt(id, r) {
       const l = this.light(id); if (!l || this.fades[id] || this.ident[id] != null) return false;
-      const v = this.values[id], plain = this.master === 100 && !this.blackout && !this.solo && !v.fx; if (!plain) return false;
+      const v = this.values[id], plain = this.master > 0 && !this.blackout && !this.solo && !v.fx; if (!plain) return false;
+      // 조명이 알려준 밝기는 마스터가 곱해진 값이므로 되돌려 비교합니다. 반올림 차이로 값이 바뀌지 않게 합니다.
+      if (r.on && r.int != null) r = { ...r, int: v.on && Math.abs(r.int - v.int * this.master / 100) < .11 ? v.int : r.int * 100 / this.master };
       const n = this.clean(l, v, r.on ? r : { on: false }); if (JSON.stringify(n) === JSON.stringify(v)) return false;
       this.values[id] = n; return true;
     }

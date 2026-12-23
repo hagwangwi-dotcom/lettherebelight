@@ -19,14 +19,14 @@
     set(state) { if (this.state !== state) { this.state = state; this.hub.changed(); } }
 
     async attach(id, provisioning) {
-      const g = await this.hub.bt.connect(id); this.id = id; this.max = Math.max(20, g.max || 20);
+      const g = await this.hub.bt.connect(id); this.id = id; this.max = Math.max(20, g.max || 20); this.proof = false; this.join = joiner(); this.inbox = []; this.want = null;
       if (g.chars.includes('fff2')) { // Nanlite 무선 모듈은 먼저 인사를 해야 명령을 받습니다.
         if (g.chars.includes('fff1')) await this.hub.bt.notify(id, 'fff1');
         await this.hub.bt.write(id, 'fff2', H(C.ascii('$FSCCMD001$\r\n'))); await wait(this.hub.fast ? 5 : 600);
       }
       const [rx, tx] = provisioning ? ['2adc', '2adb'] : ['2ade', '2add'];
       if (!g.chars.includes(tx)) throw new Error('조명의 블루투스 서비스를 찾지 못했습니다.');
-      this.tx = tx; this.proof = false; this.join = joiner(); this.inbox = []; this.want = null; await this.hub.bt.notify(id, rx);
+      this.tx = tx; await this.hub.bt.notify(id, rx);
     }
     async raw(pdu) { const id = this.id; for (const p of split(pdu, this.max)) { if (this.id !== id || !id) throw new Error('조명과 연결이 끊겼습니다.'); await this.hub.bt.write(id, this.tx, H(p)); } }
     async open(id) {
@@ -50,19 +50,25 @@
       if (r.reply) this.raw(r.reply).catch(() => {});
       for (const w of [...this.waiters]) if (w.test(r)) { this.waiters.splice(this.waiters.indexOf(w), 1); w.ok(r); }
       if (!r.msg || r.dev) return;
+      // 다른 사람이 방금 이 조명을 조작함: 확인 안 된 우리 명령을 다시 보내 다투지 않고, 조명에 물어 결과를 따릅니다.
+      if (r.other) { if (this.codec.isSet(r.msg)) for (const l of this.lights) if (r.dst === l.node.addr || r.dst === ALL) { const s = this.shadow(l); s.settle = s.nag = 0; s.redo = null; s.ok = true; s.yield = this.hub.now(); this.healthOf(l).asked = 0; this.pollAt = Math.max(this.pollAt, this.hub.now() + 150); } return; }
       const l = this.lights.find(x => x.node.addr === r.src); if (!l) return;
       const d = this.codec.decode(r.msg, l), h = this.healthOf(l); h.seen = this.hub.now(); h.miss = 0; h.ever = true; if (h.off) { h.off = false; this.hub.changed(); }
       if (!d) return;
       if (d.battery) { h.battery = d.battery; this.hub.changed(); }
       const s = this.shadow(l), want = this.hub.engine.frame(this.hub.now())[l.id]; // 방금 누른 조작까지 포함한 최신 값과 비교
-      if (!d.mode) { if (!d.battery) s.ok = true; return; }
+      if (!d.mode) { if (d.other === 7 && !want.fx && !s.settle && !s.redo && s.tries++ < 4) this.again(s, true); else if (!d.battery) s.ok = true; return; }
       // 아직 보낼 것이 남았거나 방금 바꾼 조명이면, 늦게 도착한 옛 상태를 무시합니다.
       if (this.hub.now() - s.at < 300 || s.settle || s.redo || this.codec.plan(l, want, s)) return;
-      if (!s.ok && !this.match(l, want, d) && s.tries++ < 5) { this.again(s); return; } // 명령이 유실됐으므로 다시 보냄
-      s.ok = true; if (this.hub.engine.adopt(l.id, d)) { this.assume(l, s); this.hub.changed(true); }
+      const sig = JSON.stringify(d), lum = x => x.on ? x.int : 0, same = s.base === sig || (s.sent || []).some(x => Math.abs(x - lum(d)) < .11), cut = !want.on && (this.hub.engine.blackout || !!this.hub.engine.solo || !this.hub.engine.master);
+      // 명령이 유실됐으면 다시 보냄. 다만 명령 전 상태도, 우리가 보낸 값도 아니라면 다른 사람이 만진 것일 수 있어 한 번만 고집합니다. 소등·솔로로 꺼야 할 때는 더 여러 번.
+      if (!s.ok && !this.match(l, want, d) && s.tries++ < (cut ? 8 : same ? 4 : 1)) { this.again(s); return; }
+      s.ok = true; s.nag = 0; s.yield = 0; s.base = sig; if (d.on && this.match(l, want, d)) s.sure = s.look; if (this.hub.engine.adopt(l.id, d)) { this.assume(l, s); this.hub.changed(true); }
+      // 소등·솔로 중인데 본체에서 켰거나 전원이 다시 들어와 켜진 조명. 멋대로 끄지 않고 알려만 줍니다.
+      const lit = !!d.on && cut; if (lit !== !!h.lit) { h.lit = lit; this.hub.changed(); }
     }
     match(l, o, d) { return !o.on ? !d.on : d.on && Math.abs(d.int - o.int) < .11 && (o.mode === 'hsi' ? d.mode === 'hsi' && d.hue === o.hue && d.sat === o.sat : !l.cct || (d.mode === 'cct' && d.cct === o.cct)); }
-    again(s) { s.settle = 0; s.redo = { at: 0, wasFx: false, look: '' }; }
+    again(s, wasFx) { s.settle = 0; s.redo = { at: 0, wasFx: !!wasFx, look: '', lum: s.lum }; }
     // 앱을 켠 직후에는 "이미 화면과 같은 상태"라고 보고 아무것도 보내지 않습니다. 앱을 열었다고 현장 조명이 바뀌면 안 되기 때문입니다.
     assume(l, s) { const o = this.hub.engine.frame(this.hub.now())[l.id]; for (let i = 0; i < 8; i++) { const p = this.codec.plan(l, o, s); if (!p) break; Object.assign(s, p.set); } s.ok = true; s.settle = 0; s.redo = null; }
     healthOf(l) { let h = this.health.get(l.id); if (!h) this.health.set(l.id, h = { seen: 0, miss: 0, off: false, ever: false }); return h; }
@@ -85,29 +91,33 @@
       const now = this.hub.now(), e = this.hub.engine, sp = SPEED[e.settings.speed] || SPEED.normal; if (this.busy || this.state !== 'ready') return;
       // 연결된 것처럼 보이지만 실제로는 끊겼거나, 평소 응답하던 조명들이 모두 15초 넘게 조용하면 다시 연결합니다.
       if (!this.id || (now - this.heard > 15000 && this.lights.some(l => this.healthOf(l).ever))) { await this.close(); this.lost(); return; }
-      const cut = e.blackout; if (cut && !this.wasCut) this.wide = 2; this.wasCut = cut;
-      if (now < this.next) return;
+      const cut = e.blackout; if (cut && !this.wasCut) this.wide = [0, 0, 500, 1500].map(x => now + x); if (!cut) this.wide = null; this.wasCut = cut;
+      if (now < this.next - 12) return;
       let job = null;
-      if (this.wide && cut) { this.wide--; job = { addr: ALL, msg: this.codec.off(), done: () => { for (const l of this.lights) Object.assign(this.shadow(l), { on: null, look: '', int: null, ok: false, tries: 0 }); } }; } // 전체 소등은 한 번에 모두에게. 받았는지 알 수 없으므로 뒤이어 한 대씩 확인합니다
+      if (this.wide && this.wide.length && now >= this.wide[0]) { const first = this.wide.length > 2; job = { addr: ALL, msg: this.codec.off(), done: () => { if (this.wide) this.wide.shift(); if (first) for (const l of this.lights) Object.assign(this.shadow(l), { on: null, pre: 0, look: '', int: null, ok: false, tries: 0, nag: 0 }); } }; } // 전체 소등은 한 번에 모두에게. 받았는지 알 수 없으므로 뒤이어 한 대씩 확인합니다
       if (!job) {
         let best = null;
         for (const l of this.lights) {
           const s = this.shadow(l), o = out[l.id];
           let p = this.codec.plan(l, o, s); const h = this.healthOf(l);
-          if (!p && s.settle && now >= s.settle) this.again(s);
-          if (!p && s.redo) { p = this.codec.plan(l, o, s.redo); if (!p) { s.redo = null; h.asked = 0; this.pollAt = Math.min(this.pollAt, now + 120); } else p = { ...p, redo: true }; }
+          if (!p && s.settle && now >= s.settle && s.blind > 0 && o.on) { this.again(s, !o.fx); s.settle = now + 700; } // 효과를 켜고 끈 것은 응답으로 확인되지 않으므로 몇 번 더 보냅니다
+          else if (!p && s.settle && now >= s.settle) { s.settle = 0; s.nags = 0; if (!s.ok) { s.nag = now + 350; h.asked = 0; this.pollAt = Math.min(this.pollAt, now); } }
+          else if (!p && !s.ok && !s.redo && s.nag && now >= s.nag) this.again(s);
+          if (!p && s.redo) { p = this.codec.plan(l, o, s.redo); if (!p) { s.redo = null; h.asked = 0; h.miss = 0; s.nag = (s.nags = (s.nags || 0) + 1) < (e.blackout ? 25 : 5) ? now + (e.blackout ? 600 : 400 * 2 ** s.nags) : 0; this.pollAt = Math.min(this.pollAt, now + 120); } else p = { ...p, redo: true }; }
           if (!p || now - s.at < (p.urgent && !p.redo ? 30 : sp.each)) continue;
           const score = (p.redo ? 1e12 : 0) + (p.urgent ? 0 : 1e11) + (h.off ? 5e11 : 0) + s.at; if (!best || score < best.score) best = { l, s, p, score };
         }
-        if (best) job = { addr: best.l.node.addr, msg: best.p.msg, done: () => { const s = best.s; Object.assign(best.p.redo ? s.redo : s, best.p.set); s.at = this.hub.now(); if (!best.p.redo) { s.ok = false; s.tries = 0; s.redo = null; s.settle = e.phoneFx(best.l) ? 0 : s.at + 450; } } };
+        // 앱이 만드는 효과는 쉬지 않고 명령을 내므로, 상태 확인이 밀리면 한 번 양보합니다.
+        if (best && now > this.pollAt + 400 && e.phoneFx(best.l)) best = null;
+        if (best) job = { addr: best.l.node.addr, msg: best.p.msg, done: () => { const s = best.s; Object.assign(best.p.redo ? s.redo : s, best.p.set); s.at = this.hub.now(); if (best.p.redo && best.p.set.wasFx != null) s.blind--; if (!best.p.redo) { const i = out[best.l.id].on ? out[best.l.id].int : 0; if (!s.sent || s.sent[0] !== i) s.sent = [i, ...(s.sent || [])].slice(0, 5); s.ok = false; s.tries = 0; s.redo = null; s.nag = 0; s.settle = e.phoneFx(best.l) ? 0 : s.at + 450; } } };
         else if (now >= this.pollAt && this.lights.length) {
-          const due = x => (this.healthOf(x).asked || 0) - (this.shadow(x).ok || this.hub.engine.phoneFx(x) ? 0 : 5000), l = this.lights.reduce((a, b) => due(a) <= due(b) ? a : b), h = this.healthOf(l), power = this.codec.askPower && MODELS[l.model].battery && this.shadow(l).ok && !(h.turn = !h.turn);
-          this.pollAt = now + (this.lights.some(x => !this.healthOf(x).asked) ? 80 : this.lights.some(x => !this.shadow(x).ok && !this.hub.engine.phoneFx(x)) ? 250 : Math.max(400, 6000 / this.lights.length));
-          job = { addr: l.node.addr, msg: power ? this.codec.askPower() : this.codec.ask(), done: () => { h.asked = this.hub.now(); h.miss++; if (h.miss > 4 && h.ever && !h.off) { h.off = true; this.hub.changed(); } } };
+          const due = x => { const q = this.healthOf(x); return q.asked ? (now - q.asked) / (!this.shadow(x).yield && (this.shadow(x).ok || this.hub.engine.phoneFx(x)) ? (q.miss && q.miss < 5 ? 2500 : 6000) : q.miss < 6 ? 500 : 3000) : 1e9; }, l = this.lights.reduce((a, b) => due(a) >= due(b) ? a : b), h = this.healthOf(l), power = this.codec.askPower && MODELS[l.model].battery && this.shadow(l).ok && !this.shadow(l).yield && (!h.battery || (h.turn = ((h.turn || 0) + 1) % 5) === 0) && !(h.flip = !h.flip && !h.battery);
+          this.pollAt = now + (this.lights.some(x => !this.healthOf(x).asked) ? 80 : this.lights.some(x => this.shadow(x).yield || (!this.shadow(x).ok && !this.hub.engine.phoneFx(x))) ? 250 : Math.max(400, 6000 / this.lights.length));
+          job = { addr: l.node.addr, msg: power ? this.codec.askPower() : this.codec.ask(), done: () => { h.asked = this.hub.now(); h.miss++; if (h.miss > 4 && now - h.seen > 20000 && h.ever && !h.off) { h.off = true; this.hub.changed(); } } };
         }
       }
       if (!job) return;
-      this.busy = true; this.next = now + sp.gap;
+      this.busy = true; this.next = Math.max(this.next, now - 12) + sp.gap;
       try { await this.raw(this.mesh.access(job.addr, job.msg).pdus[0]); job.done(); this.hub.count++; } catch { /* 연결이 끊기면 lost()가 처리하고 다시 연결된 뒤 이어서 보냅니다 */ } finally { this.busy = false; }
     }
   }
@@ -203,9 +213,11 @@
       this.engine.do({ t: 'light.del', id: lid }, this.now()); link.sh.delete(lid); link.health.delete(lid); link.sync(); if (!link.lights.length) { await link.close(); link.set('idle'); }
       this.dirty(); this.changed(true); return freed;
     }
+    // 소등 중에 본체에서 켜진 조명을 다시 끕니다.
+    enforce(id) { const l = this.engine.light(id), link = l && l.node && this.links[l.brand]; if (link) { Object.assign(link.shadow(l), { on: null, pre: 0, int: null, look: '', ok: false, tries: 0 }); link.healthOf(l).lit = false; this.changed(); } }
     status(l) {
       const link = this.links[l.brand], h = link.healthOf(l), battery = h.battery && !h.battery.ac ? h.battery.pct : null;
-      const s = !l.node ? 'none' : !l.node.ready ? 'setup' : this.power !== 'on' ? 'bt' : link.state !== 'ready' ? 'link' : h.off ? 'lost' : h.ever ? 'ok' : 'unsure';
+      const s = !l.node ? 'none' : !l.node.ready ? 'setup' : this.power !== 'on' ? 'bt' : link.state !== 'ready' ? 'link' : h.off ? 'lost' : h.lit && (this.engine.blackout || this.engine.solo || !this.engine.master) ? 'lit' : h.ever ? 'ok' : 'unsure';
       return { s, battery, min: h.battery ? h.battery.min : 0 };
     }
   }
