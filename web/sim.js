@@ -7,7 +7,7 @@
 
   class SimLight {
     constructor(world, id, model) { this.w = world; this.id = id; this.model = model; this.m = MODELS[model]; this.sidus = this.m.brand === 'sidus'; this.powered = true; this.battery = 80; this.reset(); }
-    reset() { this.net = null; this.s = { on: true, int: 20, mode: 'cct', cct: 5600, gm: 0, hue: 0, sat: 0, fx: null }; this.app = false; this.bound = false; this.pv = null; this.got = 0; }
+    reset() { this.net = null; this.s = { on: true, int: 20, mode: 'cct', cct: 5600, gm: 0, hue: 0, sat: 0, fx: null }; this.app = false; this.bound = false; this.binds = new Set(); this.pv = null; this.got = 0; }
     adopt(net, addr, devKey, ready) { this.addr = addr; this.net = new Mesh({ ...net, src: addr, seq: 1 }); this.net.devKeys.set(addr, unhex(devKey)); this.devKey = devKey; if (!ready) this.net.app = null; this.app = this.bound = !!ready; }
     adv() {
       const name = this.sidus ? this.m.maker + ' ' + this.m.name : 'NanGuang';
@@ -34,12 +34,15 @@
       if (!this.powered || !this.net || (pdu[0] & 63) !== 0) return;
       const r = this.net.receive(pdu, this.addr); if (!r) return;
       if (r.reply) this.w.spread(this, r.reply); if (!r.msg) return;
-      const m = r.msg, say = (x, key) => { const a = this.net.access(r.src, x, key, this.addr); for (const p of a.pdus) this.w.spread(this, p); if (a.n) this.w.later(() => { if (this.net && this.powered) for (let o = 0; o <= a.n; o++) this.w.spread(this, a.again(o)); }, 200); }; // 긴 응답은 한 번 더 보냅니다
+      const m = r.msg, say = (x, key) => { const a = this.net.access(this.sidus && !key ? 1 : r.src, x, key, this.addr); for (const p of a.pdus) this.w.spread(this, p); if (a.n) this.w.later(() => { if (this.net && this.powered) for (let o = 0; o <= a.n; o++) this.w.spread(this, a.again(o)); }, 200); }; // 긴 응답은 한 번 더 보냅니다
       if (r.dev) {
-        const key = unhex(this.devKey);
+        // Aputure는 표준 기능(0x1000)까지 연결해야 명령을 듣는 것으로 엄하게 흉내 냅니다. 실제로도 꼭 그런지는 확인되지 않았습니다.
+        // 시험용: nocomp는 구성 정보에 답하지 않는 조명, mute는 설정을 받되 아무 답도 하지 않는 조명, dead는 설정을 무시하는 조명
+        const key = unhex(this.devKey), q = this.w.o.config; if (q === 'dead' || (q === 'nocomp' && m[0] === 0x80 && m[1] === 0x08)) return;
+        if (q === 'mute') { if (m[0] === 0 && m.length === 20) { this.net.app = m.slice(4); this.net.aid = C.k4(this.net.app); this.app = true; } else if (m[0] === 0x80 && m[1] === 0x3d) this.bound = this.app && hex(m.subarray(6)) === '11111111'; return; }
         if (m[0] === 0x80 && m[1] === 0x08) { const ven = this.sidus ? [0x11, 2, 0, 0] : [0x11, 0x11, 0x11, 0x11]; say(cat([2, 0], [0x11, 2, 1, 2, 0x33, 0x33, 0x69, 0, 10, 0], [0, 0, 4, 1], [0, 0, 2, 0, 3, 0, 0, 0x10], ven), key); }
         else if (m[0] === 0 && m.length === 20) { this.net.app = m.slice(4); this.net.aid = C.k4(this.net.app); this.app = true; say(Uint8Array.of(0x80, 3, 0, 0, 0, 0), key); }
-        else if (m[0] === 0x80 && m[1] === 0x3d) { const ok = this.app && rd(m, 2, 1) + rd(m, 3, 1) * 256 === this.addr; this.bound = this.bound || ok; say(cat([0x80, 0x3e, ok ? 0 : 3], m.subarray(2)), key); }
+        else if (m[0] === 0x80 && m[1] === 0x3d) { const ok = this.app && rd(m, 2, 1) + rd(m, 3, 1) * 256 === this.addr; if (ok) this.binds.add(hex(m.subarray(6))); this.bound = this.sidus ? this.binds.has('11020000') && this.binds.has('0010') : this.binds.has('11111111'); say(cat([0x80, 0x3e, ok ? 0 : 3], m.subarray(2)), key); }
         else if (m[0] === 0x80 && m[1] === 0x49) { say(Uint8Array.of(0x80, 0x4a), key); this.w.later(() => { this.reset(); this.w.drop(this.id); }, 20); }
         return;
       }
@@ -77,7 +80,7 @@
     add(id, model) { const l = new SimLight(this, id, model); this.lights.push(l); return l; }
     get(id) { return this.lights.find(l => l.id === id); }
     scan(on) { clearInterval(this.timer); this.timer = null; if (on) { const f = () => { if (this.up) for (const l of this.lights) if (l.powered && !this.conn.has(l.id)) this.emit('adv', l.adv()); }; this.timer = setInterval(f, this.o.advert); this.later(f, 5); } }
-    async connect(id) { await new Promise(r => this.later(r, this.o.delay * 3)); const l = this.get(id); if (!this.up || !l || !l.powered || this.conn.has(id)) throw new Error('조명에 연결하지 못했습니다.'); this.conn.set(id, { join: joiner() }); return { max: this.o.max, chars: l.chars() }; }
+    async connect(id) { await new Promise(r => this.later(r, this.o.delay * 3)); const l = this.get(id); if (!this.up || !l || !l.powered || this.conn.has(id)) throw new Error('조명에 연결하지 못했습니다.'); this.conn.set(id, { join: joiner(), allow: new Set() }); return { max: this.o.max, chars: l.chars() }; }
     async notify(id, char) { const l = this.get(id); if (char === '2ade') this.later(() => this.conn.has(id) && l.net && l.notify(l.net.beacon(l.net.s.iv))); }
     async disconnect(id) { this.conn.delete(id); }
     drop(id) { if (this.conn.delete(id)) this.emit('disconnect', { id }); }
@@ -88,11 +91,15 @@
       if (!l.sidus && !l.hello) return; // 인사 전에는 명령을 무시
       const pdu = c.join(unhex(h)); if (!pdu) return;
       if (char === '2adb') return this.later(() => l.prov(pdu));
+      // 허용 목록: 차단 목록으로 바꾸라는 요청은 실제 조명처럼 무시합니다
+      if ((pdu[0] & 63) === 2) { const f = l.net && l.net.openNetwork(pdu.subarray(1), true); if (f && f.lower[0] === 0 && f.lower[1] === 0) c.allow.clear(); if (f && f.lower[0] === 1) for (let i = 1; i + 1 < f.lower.length; i += 2) c.allow.add(rd(f.lower, i, 2)); return; }
+      const to = this.dst(l, pdu);
       this.later(() => this.lights.forEach(x => { if (x === l || Math.random() >= this.o.loss) x.hear(pdu); }));
       // 다른 휴대폰이 붙은 조명도 이 명령을 중계해 줍니다(deaf면 안 해 줌).
-      if (!this.o.deaf && l.net && (pdu[0] & 63) === 0) for (const i of this.conn.keys()) { const x = this.get(i); if (i !== id && x && x.net && x.net.k.nid === l.net.k.nid && Math.random() >= this.o.loss) this.later(() => x.notify(pdu)); }
+      if (!this.o.deaf && l.net && (pdu[0] & 63) === 0) for (const i of this.conn.keys()) { const x = this.get(i); if (i !== id && x && x.net && x.net.k.nid === l.net.k.nid && this.conn.get(i).allow.has(to) && Math.random() >= this.o.loss) this.later(() => x.notify(pdu)); }
     }
-    spread(from, pdu) { for (const id of this.conn.keys()) { const l = this.get(id); if (l && l.net && from.net && l.net.k.nid === from.net.k.nid && Math.random() >= this.o.loss) l.notify(pdu); } this.lights.forEach(x => x !== from && x.hear(pdu)); }
+    dst(l, pdu) { const p = l.net && (pdu[0] & 63) === 0 && l.net.openNetwork(pdu.subarray(1)); return p ? p.dst : -1; }
+    spread(from, pdu) { const to = this.conn.size ? this.dst(from, pdu) : 0; for (const id of this.conn.keys()) { const l = this.get(id); if (l && l.net && from.net && l.net.k.nid === from.net.k.nid && this.conn.get(id).allow.has(to) && Math.random() >= this.o.loss) l.notify(pdu); } this.lights.forEach(x => x !== from && x.hear(pdu)); }
     power(id, on) { const l = this.get(id); l.powered = on; if (!on) { l.hello = false; this.drop(id); } }
     radio(on) { this.up = on; if (!on) for (const id of [...this.conn.keys()]) this.drop(id); this.emit('state', on ? 'on' : 'off'); }
   }

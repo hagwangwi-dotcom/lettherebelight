@@ -18,6 +18,19 @@ const settle = async (e, w, ms) => { const t = Date.now(); while (Date.now() - t
     const f = e.frame(Date.now()), miss = e.lights.filter(l => !same(w.get('x' + l.model).s, f[l.id], l)); ok('기종별 색과 밝기가 정확히 도착', !miss.length, miss.map(l => [l.model, w.get('x' + l.model).s, f[l.id]]));
     const l = e.lights.find(x => x.model === 'b7c'), freed = await hub.remove(l.id); await wait(60); ok('조명 해제하면 초기화되어 다른 앱에서 등록 가능', freed && !w.get('xb7c').net && e.lights.length === 12); stop(); w.scan(false); ok('잘못된 명령 없음', !w.errors.length, w.errors.slice(0, 3)); }
 
+  // 1-2. 난라이트 설정: 구성 정보에 답하지 않거나, 설정 명령에 아예 답하지 않아도 끝나야 한다. 정말 안 되면 멈춘 단계를 알린다
+  for (const config of ['nocomp', 'mute', 'dead']) { const e = new Engine(), w = new SimBT({ delay: 0, advert: 60, config }), hub = new Hub(e, w, { fast: true }), stop = run(hub), steps = []; hub.discover = true; w.add('n', 'pt15x'); await wait(120);
+    const err = await hub.pair('n', 'pt15x', '', s => steps.push(s)).then(() => null, x => x), l = e.lights[0];
+    if (config !== 'dead') { e.do({ t: 'set', map: { [l.id]: { on: true, int: 40, mode: 'cct', cct: 3200 } } }, Date.now()); await wait(1500); ok(`난라이트 설정(${config}) 후 명령이 통함`, !err && l.node.ready && w.get('n').s.int === 40 && w.get('n').s.cct === 3200, [err && err.message, w.get('n').s]); }
+    else { ok('난라이트 설정이 안 되면 멈춘 단계를 알림', err && err.lid === l.id && /응답 확인/.test(err.message) && !l.node.ready && hub.status(l).s === 'setup', err && err.message); w.o.config = null; const again = await hub.finish(l.id, () => {}).then(() => null, x => x.message); ok('설정 마저 하기로 이어서 끝냄', !again && l.node.ready, again); }
+    stop(); w.scan(false); }
+
+  // 1-3. Aputure: 등록 직후 바로 눌러도 통하고, 0x0001로 오는 답을 읽는다. 옛 버전처럼 제조사 기능에만 연결된 조명은 "설정 다시 하기"로 고친다
+  { const e = new Engine(), w = new SimBT({ delay: 0, advert: 60, max: 20 }), hub = new Hub(e, w, { fast: true }), stop = run(hub); hub.discover = true; w.add('b', 'b7c'); await wait(120); const l = await hub.pair('b', 'b7c', '', () => {}), x = w.get('b');
+    ok('B7c 등록 때 응답까지 확인', hub.status(l).s === 'ok' && x.binds.size === 4, [hub.status(l), [...x.binds]]);
+    const go = async v => { e.do({ t: 'set', map: { [l.id]: { on: true, mode: 'cct', ...v } } }, Date.now()); await wait(1200); return x.s.on && x.s.int === v.int && x.s.cct === v.cct; }; ok('등록 직후 바로 눌러도 명령이 통함', await go({ int: 10, cct: 3200 }), x.s);
+    x.binds = new Set(['11020000']); x.bound = false; const dead = !(await go({ int: 50, cct: 5600 })); await hub.finish(l.id, () => {}); ok('예전에 등록한 조명도 설정을 다시 하면 명령이 통함', dead && await go({ int: 60, cct: 4300 }), [dead, x.s]); stop(); w.scan(false); }
+
   // 2. 앱을 켜도 조명이 바뀌지 않는다. 본체에서 바꾼 값은 화면이 따라간다
   { const st = sample(), t = make({ delay: 0 }, st); t.w.get('sim-a1').s.int = 12; t.w.get('sim-a1').s.cct = 3200; const before = t.w.lights.map(l => JSON.stringify(l.s)); await wait(1500);
     ok('앱을 켜도 조명은 그대로', t.w.lights.every((l, i) => l.id === 'sim-a9' || JSON.stringify(l.s) === before[i]), 0); ok('본체에서 바꾼 값이 화면에 반영', t.e.values.a1.int === 12 && t.e.values.a1.cct === 3200, t.e.values.a1);

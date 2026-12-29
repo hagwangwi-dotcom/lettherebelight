@@ -199,10 +199,15 @@
   function editLight(id) {
     const l = E.light(id), m = MODELS[l.model], tube = l.brand === 'nanlite';
     form('조명 편집', `<p>${esc(m.maker + ' ' + m.name)}</p>` + field('q-name', '이름', l.name) + `<div class="two">${field('q-watt', '최대 소비전력 (W)' + (m.est && l.watt === m.watt ? ' · 추정값' : ''), l.watt, 'inputmode="numeric"')}<div class="f"><label for="q-circ">꽂은 회로</label><select id="q-circ">${E.circuits.map(c => `<option value="${esc(c.id)}" ${c.id === l.circuit ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div></div>` + (l.gm ? `<label class="ck"><input type="checkbox" id="q-flip" ${l.flipGm ? 'checked' : ''}>그린/마젠타 방향이 반대로 나올 때 켜기</label>` : '') + (tube ? `<label class="ck"><input type="checkbox" id="q-dim" ${l.dim100 ? 'checked' : ''}>10%만 올려도 최대로 밝아질 때 켜기</label>` : ''),
-      () => run({ t: 'light.edit', id, name: $('#q-name').value, watt: $('#q-watt').value, circuit: $('#q-circ').value, ...(l.gm ? { flipGm: $('#q-flip').checked } : {}), ...(tube ? { dim100: $('#q-dim').checked } : {}) }), `<div class="act">${l.node && !l.node.ready ? '<button data-x="fin">설정 마저 하기</button>' : ''}<button data-x="up">앞으로</button><button data-x="down">뒤로</button><button data-x="del" class="danger">조명 해제</button></div><p>해제하면 조명이 초기화되어 제조사 앱에서 다시 등록할 수 있습니다.</p>`);
+      () => run({ t: 'light.edit', id, name: $('#q-name').value, watt: $('#q-watt').value, circuit: $('#q-circ').value, ...(l.gm ? { flipGm: $('#q-flip').checked } : {}), ...(tube ? { dim100: $('#q-dim').checked } : {}) }), `${l.node ? '<p id="q-step"></p>' : ''}<div class="act">${l.node ? `<button data-x="fin">${l.node.ready ? '설정 다시 하기' : '설정 마저 하기'}</button>` : ''}<button data-x="up">앞으로</button><button data-x="down">뒤로</button><button data-x="del" class="danger">조명 해제</button></div>${l.node && l.node.ready ? '<p>버튼을 눌러도 조명이 반응하지 않으면 "설정 다시 하기"를 눌러 보세요. 초기화하지 않아도 됩니다.</p>' : ''}<p>해제하면 조명이 초기화되어 제조사 앱에서 다시 등록할 수 있습니다.</p>`);
     for (const [k, by] of [['up', -1], ['down', 1]]) D.querySelector(`[data-x=${k}]`).onclick = () => run({ t: 'light.move', id, by });
     sure(D.querySelector('[data-x=del]'), async () => { const f = await hub.remove(id); later(); D.close(); toast(f ? `'${l.name}'을 해제했습니다.` : `목록에서 지웠습니다. 조명이 응답하지 않아 본체에서 블루투스를 초기화해야 합니다.`); });
-    const fin = D.querySelector('[data-x=fin]'); if (fin) fin.onclick = async () => { fin.disabled = true; fin.textContent = '설정하는 중'; try { await hub.finish(id); D.close(); toast('설정을 마쳤습니다.'); } catch (e) { toast(e.message); fin.disabled = false; fin.textContent = '설정 마저 하기'; } };
+    const fin = D.querySelector('[data-x=fin]'); if (fin) fin.onclick = () => finish(id, fin, D.querySelector('#q-step'));
+  }
+  // 등록만 되고 설정이 안 끝난 조명. 어디서 멈췄는지 화면에 남겨 둡니다.
+  async function finish(id, b, s) {
+    b.disabled = true; b.textContent = '설정하는 중'; D.dataset.hold = 1;
+    try { await hub.finish(id, m => { s.textContent = m + '…'; }); delete D.dataset.hold; later(); test(id); } catch (e) { delete D.dataset.hold; s.textContent = e.message; b.disabled = false; b.textContent = '설정 마저 하기'; }
   }
   const RESET = { sidus: '조명 메뉴의 Bluetooth Reset, 또는 BT Reset 버튼을 길게 누르기', nanlite: '튜브 메뉴의 BT: RESET 실행' };
   function discover() {
@@ -214,13 +219,13 @@
     dialog(`<h2>조명 등록</h2><form><div class="f"><label for="q-model">기종</label><select id="q-model" required><option value="">기종 선택</option>${opt.map(([k, m]) => `<option value="${k}" ${k === f.model ? 'selected' : ''}>${esc(m.maker + ' ' + m.name)}</option>`).join('')}</select></div>${field('q-name', '이름', '', 'placeholder="예: 창문 키"')}<p id="q-step"></p><div class="act"><button class="go">등록</button><button type="button" id="q-back">뒤로</button></div></form>`, () => { hub.discover = false; }); $('#q-back').onclick = discover;
     D.querySelector('form').onsubmit = async e => {
       e.preventDefault(); const go = D.querySelector('.go'); go.disabled = $('#q-back').disabled = true; D.dataset.hold = 1; const s = $('#q-step');
-      try { const l = await hub.pair(f.id, $('#q-model').value, $('#q-name').value, m => { s.textContent = m + '…'; }); later(); delete D.dataset.hold; BR.haptic('success'); sel = new Set([l.id]); test(l.id); } catch (x) { delete D.dataset.hold; s.textContent = x.message; go.disabled = $('#q-back').disabled = false; later(); }
+      try { const l = await hub.pair(f.id, $('#q-model').value, $('#q-name').value, m => { s.textContent = m + '…'; }); later(); delete D.dataset.hold; BR.haptic('success'); sel = new Set([l.id]); test(l.id); } catch (x) { delete D.dataset.hold; s.textContent = x.message; go.disabled = $('#q-back').disabled = false; later(); if (x.lid) { go.type = 'button'; go.textContent = '설정 마저 하기'; go.onclick = () => finish(x.lid, go, s); } }
     };
   }
   // 등록 직후 실제로 말을 듣는지 눈으로 확인
   function test(id) {
     const l = E.light(id), v = (p, t) => `<button data-v='${JSON.stringify(p)}'>${t}</button>`;
-    dialog(`<h2>${esc(l.name)} 확인</h2><p>버튼을 누르고 조명이 맞게 바뀌는지 보세요. 이상하면 조명 편집에서 고칠 수 있습니다.</p><div class="act">${v({ on: true, int: 10 }, '10%')}${v({ on: true, int: 50 }, '50%')}${l.cct ? v({ on: true, mode: 'cct', cct: 3200 }, '3200K') + v({ on: true, mode: 'cct', cct: 5600 }, '5600K') : ''}${l.color ? v({ on: true, mode: 'hsi', hue: 0, sat: 100 }, '빨강') + v({ on: true, mode: 'hsi', hue: 225, sat: 100 }, '파랑') : ''}${v({ on: false }, '끄기')}</div><div class="act"><button class="go" data-x="more">다음 조명 추가</button><button data-x="fix">조명 편집</button><button data-close>완료</button></div>`);
+    dialog(`<h2>${esc(l.name)} 확인</h2><p>버튼을 누르고 조명이 맞게 바뀌는지 보세요. 이상하면 조명 편집에서 고칠 수 있습니다.</p>${hub.status(l).s === 'ok' ? '' : '<p><b>조명의 응답을 아직 받지 못했습니다.</b> 버튼을 눌러도 변하지 않으면 조명 편집에서 "설정 다시 하기"를 눌러 보세요.</p>'}<div class="act">${v({ on: true, int: 10 }, '10%')}${v({ on: true, int: 50 }, '50%')}${l.cct ? v({ on: true, mode: 'cct', cct: 3200 }, '3200K') + v({ on: true, mode: 'cct', cct: 5600 }, '5600K') : ''}${l.color ? v({ on: true, mode: 'hsi', hue: 0, sat: 100 }, '빨강') + v({ on: true, mode: 'hsi', hue: 225, sat: 100 }, '파랑') : ''}${v({ on: false }, '끄기')}</div><div class="act"><button class="go" data-x="more">다음 조명 추가</button><button data-x="fix">조명 편집</button><button data-close>완료</button></div>`);
     for (const b of D.querySelectorAll('[data-v]')) b.onclick = () => run({ t: 'set', start: true, map: { [id]: JSON.parse(b.dataset.v) } }); D.querySelector('[data-x=more]').onclick = discover; D.querySelector('[data-x=fix]').onclick = () => editLight(id);
   }
   function photo() {

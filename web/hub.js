@@ -29,10 +29,11 @@
       this.tx = tx; await this.hub.bt.notify(id, rx);
     }
     async raw(pdu) { const id = this.id; for (const p of split(pdu, this.max)) { if (this.id !== id || !id) throw new Error('조명과 연결이 끊겼습니다.'); await this.hub.bt.write(id, this.tx, H(p)); } }
+    async allow() { for (const p of this.mesh.filter(this.lights.map(l => l.node.addr))) await this.raw(p); }
     async open(id) {
       this.set('connecting');
       try {
-        await this.attach(id, false); await this.raw(this.mesh.filter()); await wait(this.hub.fast ? 5 : 250);
+        await this.attach(id, false); await this.allow(); await wait(this.hub.fast ? 5 : 250);
         if (this.id !== id) throw new Error('조명과 연결이 끊겼습니다.'); // 연결이 끝나기 전에 끊긴 경우
         this.heard = this.hub.now();
         // 사용자가 직접 고른 조명은 다른 사람의 것일 수 있어, 우리 네트워크의 응답이 오는지 확인합니다.
@@ -46,7 +47,8 @@
     async onData(bytes) {
       this.heard = this.hub.now(); const pdu = this.join(bytes); if (!pdu) return;
       if ((pdu[0] & 63) === 3) { if (this.want) { const w = this.want; this.want = null; w.ok(pdu); } else this.inbox.push(pdu); return; }
-      const r = this.mesh.receive(pdu); if (!r) return; this.proof = true;
+      const iv = this.mesh.txIv, r = this.mesh.receive(pdu); if (!r) return; this.proof = true;
+      if (r.beacon && this.mesh.txIv !== iv) this.allow().catch(() => {}); // 네트워크 번호가 바뀌면 앞서 보낸 허용 목록은 무시됐을 수 있습니다
       if (r.reply) this.raw(r.reply).catch(() => {});
       for (const w of [...this.waiters]) if (w.test(r)) { this.waiters.splice(this.waiters.indexOf(w), 1); w.ok(r); }
       if (!r.msg || r.dev) return;
@@ -75,16 +77,25 @@
     until(test, ms) { return new Promise((ok, no) => { const w = { test, ok }; this.waiters.push(w); setTimeout(() => { const i = this.waiters.indexOf(w); if (i >= 0) { this.waiters.splice(i, 1); no(new Error('조명이 응답하지 않습니다. 가까이에서 다시 해보세요.')); } }, ms); }); }
 
     // 확인 응답이 필요한 설정 명령
-    async ask(addr, msg, key, op, ms) {
+    async ask(addr, msg, key, op, ms, tries) {
       let err;
-      for (let t = 0; t < 4; t++) {
-        const got = this.until(r => r.msg && r.dev && r.src === addr && op.every((x, i) => r.msg[i] === x), ms || (this.hub.fast ? 150 : 2500)); got.catch(() => {});
+      for (let t = 0; t < (tries || 4); t++) {
+        const got = this.until(r => r.msg && r.dev && r.src === addr && (typeof op === 'function' ? op(r.msg) : op.every((x, i) => r.msg[i] === x)), ms || (this.hub.fast ? 150 : 2500)); got.catch(() => {});
         const a = this.mesh.access(addr, msg, key); let block = 0;
         if (a.n) { const w = { test: r => { if (r.ack && r.src === addr && r.zero === a.zero) block |= r.block; return false; } }; this.waiters.push(w); for (const p of a.pdus) await this.raw(p); for (let k = 0; k < 3; k++) { await wait(this.hub.fast ? 20 : 500); if (block === 2 ** (a.n + 1) - 1) break; for (let o = 0; o <= a.n; o++) if (!(block & (1 << o))) await this.raw(a.again(o)); } this.waiters.splice(this.waiters.indexOf(w), 1); }
         else await this.raw(a.pdus[0]);
         try { return (await got).msg; } catch (e) { err = e; }
       }
       throw err;
+    }
+
+    // 설정 명령에 답하지 않는 조명이 실제로는 제어 명령을 알아듣는지, 상태를 물어 확인합니다.
+    async probe(addr) {
+      for (let t = 0; t < 3; t++) {
+        const got = this.until(r => r.msg && !r.dev && !r.other && r.src === addr, this.hub.fast ? 150 : 2000); got.catch(() => {});
+        await this.raw(this.mesh.access(addr, this.codec.ask()).pdus[0]); try { await got; return true; } catch {}
+      }
+      return false;
     }
 
     async step(out) {
@@ -171,24 +182,42 @@
         // 등록된 순간부터 키를 잃으면 조명을 초기화해야 하므로 설정이 끝나기 전에 먼저 저장합니다.
         mesh.s.next = addr + info.elements; this.dirty();
         const lid = 'L' + H(C.random(4)); this.engine.do({ t: 'light.add', id: lid, model, name, node: { addr, key: info.devKey, elements: info.elements, ready: false } }, this.now()); link.sync(); this.seen.delete(id); this.dirty();
-        await link.close(); onStep('조명을 설정하는 중'); await this.configure(lid, id);
+        await link.close(); onStep('조명을 설정하는 중'); await this.configure(lid, id, onStep);
         return this.engine.light(lid);
       } catch (e) {
-        if (info) throw new Error('등록은 됐지만 설정을 마치지 못했습니다. 조명 목록에서 "설정 마저 하기"를 누르세요.');
+        const l = info && this.engine.lights.find(x => x.node && x.node.addr === addr && x.brand === m.brand);
+        if (l) throw Object.assign(new Error('등록은 됐지만 설정을 마치지 못했습니다. ' + e.message), { lid: l.id });
         throw e;
       } finally { this.pairing = false; link.pausing = false; if (link.state !== 'ready') { await link.close(); link.set('idle'); } this.changed(true); }
     }
-    async configure(lid, hint) {
-      const l = this.engine.light(lid), link = this.links[l.brand], { addr } = l.node, key = U(l.node.key); let err;
+    async configure(lid, hint, onStep) {
+      const l = this.engine.light(lid), link = this.links[l.brand], { addr } = l.node, key = U(l.node.key), say = s => { stage = s; if (onStep) onStep('조명 설정: ' + s); }; let err, stage = '', keyed = false;
       for (let t = 0; t < 4; t++) {
         try {
-          if (link.state !== 'ready') { await wait(this.fast ? 20 : 1200); const id = await this.findProxy(link, addr, hint); await link.attach(id, false); await link.raw(link.mesh.filter()); await wait(this.fast ? 5 : 300); if (link.id !== id) throw new Error('조명과 연결이 끊겼습니다.'); link.heard = this.now(); link.set('ready'); }
-          const comp = await link.ask(addr, config.composition(), key, [2]);
-          const v = config.vendors(comp); if (!v.length) throw new Error('이 조명에서 제어 기능을 찾지 못했습니다.');
-          const k = await link.ask(addr, config.appKeyAdd(link.mesh.app), key, [0x80, 0x03]); if (k[2] !== 0) throw new Error('조명이 제어 키를 거절했습니다.');
-          let ok = 0; for (const x of v.slice(0, 8)) { const r = await link.ask(addr, config.bind(addr + x.element, x.model), key, [0x80, 0x3e]); if (r[2] === 0) ok++; } if (!ok) throw new Error('조명이 제어 기능 연결을 거절했습니다.');
-          l.node.ready = true; if (hint && this.bt.manual) this.bt.remember(l.brand, hint); link.sh.delete(lid); link.healthOf(l).asked = 0; link.pollAt = 0; this.dirty(); return;
-        } catch (e) { err = e; await link.close(); link.state = 'pairing'; }
+          if (link.state !== 'ready') { say('다시 연결'); await wait(this.fast ? 20 : 1200); const id = await this.findProxy(link, addr, hint); await link.attach(id, false); await link.allow(); await wait(this.fast ? 5 : 300); if (link.id !== id) throw new Error('조명과 연결이 끊겼습니다.'); link.heard = this.now(); link.set('ready'); }
+          const known = link.codec.models, one = async (x, tries) => { const m = config.bind(addr + x.element, x.model), r = await link.ask(addr, m, key, r => r[0] === 0x80 && r[1] === 0x3e && m.subarray(2).every((b, i) => r[i + 3] === b), 0, tries); return r[2] === 0; };
+          // 제조사 기능은 하나 이상 꼭 연결돼야 하고, 표준 기능은 거절하거나 답이 없어도 넘어갑니다.
+          const bind = async v => {
+            const id = link.id, own = v.filter(x => x.model.length === 4); let ok = 0, quiet = 0; for (const x of own) if (await one(x)) ok++; if (!ok) return 0;
+            const rest = v.filter(x => x.model.length === 2); for (let i = 0; i < rest.length && quiet < 3; i++) { say(`제어 기능 연결 ${i + 1}/${rest.length}`); try { await one(rest[i], 2); } catch (e) { if (link.id !== id) throw e; quiet++; } }
+            return ok;
+          };
+          const addKey = async tries => { const k = await link.ask(addr, config.appKeyAdd(link.mesh.app), key, [0x80, 0x03], 0, tries); if (k[2] !== 0) throw Object.assign(new Error(`조명이 제어 키를 거절했습니다(코드 ${k[2]}).`), { no: true }); keyed = true; };
+          const listed = async () => { say('구성 정보 확인'); const v = config.models(await link.ask(addr, config.composition(), key, [2])); if (!v.some(x => x.model.length === 4)) throw new Error('이 조명에서 제어 기능을 찾지 못했습니다.'); return v; };
+          if (known) {
+            // 제어 기능 번호를 이미 아는 제조사(Nanlite)는 구성 정보를 묻지 않습니다. 답이 없어도 명령은 받았을 수 있어, 끝에 실제로 말을 듣는지로 판단합니다.
+            const id = link.id, quiet = async f => { try { return await f(); } catch (e) { if (e.no || !id || link.id !== id) throw e.no ? e : new Error('조명과 연결이 끊겼습니다.'); return null; } };
+            if (!keyed) { say('제어 키 전달'); await quiet(() => addKey(2)); }
+            say('제어 기능 연결'); const ok = await quiet(() => one(known[0], 2));
+            if (ok === false) { const v = await listed(); say('제어 기능 연결'); if (!await bind(v)) throw new Error('조명이 제어 기능 연결을 거절했습니다.'); }
+            else if (!ok) { say('응답 확인'); if (!await link.probe(addr)) throw new Error('조명이 설정 명령에 답하지 않습니다.'); }
+          } else {
+            const v = await listed(); if (!keyed) { say('제어 키 전달'); await addKey(); } say('제어 기능 연결'); if (!await bind(v)) throw new Error('조명이 제어 기능 연결을 거절했습니다.');
+            say('응답 확인'); await link.probe(addr); // 답이 없어도 등록은 마치고, 확인 화면에서 알려 줍니다
+          }
+          l.node.ready = true; if (hint && this.bt.manual) this.bt.remember(l.brand, hint); link.sh.delete(lid); link.shadow(l); link.healthOf(l).asked = 0; // 첫 조작 전에 기준값을 잡아 둬야, 등록 직후 누른 버튼을 이미 보낸 값으로 착각하지 않습니다
+          link.pollAt = 0; this.dirty(); return;
+        } catch (e) { err = new Error(`[${stage}] ${e.message}`); await link.close(); link.state = 'pairing'; }
       }
       throw err;
     }
@@ -201,10 +230,10 @@
         const t1 = setTimeout(() => any && end(any), this.fast ? 60 : 4000), t2 = setTimeout(() => end(any), this.fast ? 400 : 12000); this.bt.scan(true);
       });
     }
-    async finish(lid) {
+    async finish(lid, onStep) {
       const l = this.engine.light(lid), link = this.links[l.brand]; if (this.pairing) throw new Error('다른 조명을 등록하는 중입니다.');
       this.pairing = link.pausing = true;
-      try { await this.configure(lid); } finally { this.pairing = link.pausing = false; if (link.state !== 'ready') { await link.close(); link.set('idle'); } this.changed(true); }
+      try { await this.configure(lid, null, onStep); } finally { this.pairing = link.pausing = false; if (link.state !== 'ready') { await link.close(); link.set('idle'); } this.changed(true); }
     }
     // 조명을 우리 네트워크에서 풀어 제조사 앱에서 다시 쓸 수 있게 합니다. 응답이 없어도 목록에서는 지웁니다.
     async remove(lid) {

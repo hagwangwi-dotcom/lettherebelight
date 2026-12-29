@@ -56,6 +56,7 @@ Swift Playgrounds는 아이폰에서 쓸 수 없습니다. 둘 중 하나가 필
 ## 알려진 한계
 
 - PavoTube 15X·15XR·30X의 명령은 소형 모델 6C의 공개 자료를 따랐습니다. 다른 점이 있을 수 있습니다.
+- 등록 뒤 버튼을 눌러도 조명이 반응하지 않으면 조명 편집의 "설정 다시 하기"를 누릅니다. 설정이 멈추면 화면에 남는 [단계] 문구를 알려 주면 원인을 찾기 쉽습니다.
 - PavoTube의 그린/마젠타는 값의 형식을 확인하지 못해 뺐습니다. STORM 1200x는 컬러를 지원하지 않는 것으로 처리했습니다.
 - 앱이 직접 만드는 효과와 페이드는 앱을 켜 둔 동안만 움직입니다.
 - 전력 계산에서 LS 600d, MC Pro, B7c, F21c, 150c의 소비전력은 추정값입니다. 제품 라벨을 보고 조명 편집에서 고치세요.
@@ -71,4 +72,4 @@ Swift Playgrounds는 아이폰에서 쓸 수 없습니다. 둘 중 하나가 필
 
 화면은 awesome-design-md(MIT)의 Apple 분석 문서에 있는 원칙(물러난 화면 요소, 큰 숫자, 어두운 바탕)을 참고했습니다. Apple이 만들거나 인증한 앱이 아닙니다.
 
-명령 형식은 amaran-mcp·amaran-hacs(MIT), nanlite-reverse-engineering(MIT), nanparty의 문서를 참고해 새로 작성했습니다.
+명령 형식은 amaran-mcp·amaran-hacs(MIT), nanlite-reverse-engineering(MIT), nanparty의 문서를 참고해 새로 작성했습니다. 등록 뒤 설정 순서는 OpenClapper와 nicholasmullikin/nanlite의 공개 설명을 참고했습니다.

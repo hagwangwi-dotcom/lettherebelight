@@ -74,6 +74,7 @@
   let roll = 0;
   const nan = (fn, type, opt, v) => { roll = (roll + 1) & 7; return Uint8Array.of(0xC1, 0x11, 0x11, roll, fn, type, opt, v >> 8, v & 255, 0, 1); };
   const nanlite = {
+    models: [{ element: 0, model: Uint8Array.of(0x11, 0x11, 0x11, 0x11) }], // 제어 기능 번호(회사 0x1111, 모델 0x1111). 공개 분석 문서(nicholasmullikin/nanlite, FS-300B) 기준
     set: (opt, v) => nan(0x20, 1, opt, Math.round(v)), mode: m => nan(0x20, 9, m, 0),
     ask: () => nan(1, 3, 1, 0), askPower: null, off: () => nan(0x20, 1, 1, 0),
     scale: l => l.dim100 ? 1 : 10, // 밝기 단위가 0~100인 기종이면 조명 설정에서 바꿉니다.

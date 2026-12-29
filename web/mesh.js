@@ -3,7 +3,7 @@
   'use strict';
   const C = typeof module !== 'undefined' && module.exports ? require('./crypto.js') : root.LRCrypto;
   const { cat, be, rd, hex, unhex, eq } = C;
-  const SEQ_BLOCK = 256, SEQ_LIMIT = 0xF00000, FIRST_NODE = 0x0010, ALL = 0xFFFF;
+  const SEQ_BLOCK = 256, SEQ_LIMIT = 0xF00000, FIRST_NODE = 0x0010, ALL = 0xFFFF, REPLY = 0x0001; // REPLY: Aputure 조명은 누가 물었든 이 주소로 답합니다
 
   class Mesh {
     // s: { netKey, appKey, iv, src, seq, next } (키는 hex 문자열), save: 저장이 필요할 때 호출
@@ -56,8 +56,13 @@
       return { pdus: Array.from({ length: n + 1 }, (_, o) => seg(o, o ? this.nextSeq() : seq0)), n, zero, dst, again: o => seg(o, this.nextSeq()) };
     }
     control(dst, op, params, src) { return cat([0], this.network(1, 7, this.nextSeq(), src || this.s.src, dst, cat([op], params), this.txIv)); }
-    // 프록시가 조명들의 응답을 모두 넘기도록 합니다(빈 차단 목록).
-    filter() { return cat([2], this.network(1, 0, this.nextSeq(), this.s.src, 0, Uint8Array.of(0, 1), this.txIv, true)); }
+    // 연결한 조명이 우리에게 넘겨줄 메시지의 받는 주소를 정합니다. 차단 목록을 무시하는 조명이 있어 허용 목록을 씁니다.
+    // 우리 주소, Aputure가 답을 보내는 0x0001, 전체, 조명 그룹, 그리고 다른 휴대폰의 조작을 보기 위한 조명 주소들 순서입니다.
+    filter(addrs) {
+      const pdu = p => cat([2], this.network(1, 0, this.nextSeq(), this.s.src, 0, p, this.txIv, true)), all = [this.s.src, REPLY, ALL, 0xC000, ...(addrs || [])], out = [pdu(Uint8Array.of(0, 0))];
+      for (let i = 0; i < all.length; i += 5) out.push(pdu(cat([1], ...all.slice(i, i + 5).map(a => be(a, 2)))));
+      return out;
+    }
 
     beacon(iv, flags) { const b = cat([flags || 0], this.netId, be(iv, 4)); return cat([1, 1], b, C.cmac(this.beaconKey, b).subarray(0, 8)); }
     // 이 광고가 우리 네트워크의 조명인지. 숨김형 광고면 주소까지 확인합니다.
@@ -84,7 +89,7 @@
       const b0 = p.lower[0];
       if (p.ctl) return p.dst === self && b0 === 0 && p.lower.length >= 7 ? { ack: true, src: p.src, zero: (rd(p.lower, 1, 2) >> 2) & 0x1fff, block: rd(p.lower, 3, 4) } : null;
       const other = p.src >= 0x7000 && p.src < 0x8000; // 같은 네트워크를 쓰는 다른 휴대폰이 조명에 보낸 명령
-      if (p.dst !== self && p.dst < 0xC000 && (me || !other || !(b0 & 64) || b0 & 128)) return null;
+      if (p.dst !== self && p.dst < 0xC000 && (me || p.dst !== REPLY) && (me || !other || !(b0 & 64) || b0 & 128)) return null;
       const akf = b0 & 64; if (akf && (b0 & 63) !== this.aid) return null;
       const open = (up, seq, n) => {
         const key = akf ? this.app : this.devKeys.get(me ? self : p.src); if (!key) return null;
@@ -161,13 +166,14 @@
     appKeyAdd: key => cat([0, 0, 0, 0], key),
     bind: (el, model) => cat([0x80, 0x3d], le(el), [0, 0], model),
     reset: () => Uint8Array.of(0x80, 0x49),
-    // 구성 정보에서 제조사 모델 찾기 → [{ element, model(4바이트) }]
-    vendors(d) {
-      const out = []; let i = 12, e = 0;
-      while (i + 4 <= d.length) { const s = d[i + 2], v = d[i + 3]; i += 4 + s * 2; for (let k = 0; k < v && i + 4 <= d.length; k++, i += 4) out.push({ element: e, model: d.slice(i, i + 4) }); e++; }
-      return out;
+    // 구성 정보에서 제어 키를 연결할 기능 찾기 → [{ element, model }]. 제조사 기능(4바이트)이 앞, 표준 기능(2바이트)이 뒤.
+    // Aputure는 제조사 기능에만 연결하면 설정은 끝나도 명령을 무시할 수 있어 모두 연결합니다. 설정용 기능(0, 1)은 뺍니다.
+    models(d) {
+      const out = [], sig = []; let i = 12, e = 0;
+      while (i + 4 <= d.length) { const s = d[i + 2], v = d[i + 3]; i += 4; for (let k = 0; k < s && i + 2 <= d.length; k++, i += 2) if (d[i + 1] || d[i] > 1) sig.push({ element: e, model: d.slice(i, i + 2) }); for (let k = 0; k < v && i + 4 <= d.length; k++, i += 4) out.push({ element: e, model: d.slice(i, i + 4) }); e++; }
+      return out.concat(sig);
     }
   };
-  const api = { Mesh, split, joiner, provision, config, ALL, FIRST_NODE };
+  const api = { Mesh, split, joiner, provision, config, ALL, REPLY, FIRST_NODE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LRMesh = api;
 })(typeof self !== 'undefined' ? self : this);
