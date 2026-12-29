@@ -43,6 +43,7 @@ npm test
 | `web/brands.js` | 기종 목록(`MODELS`)과 제조사별 명령 |
 | `web/mesh.js`, `web/crypto.js` | 블루투스 메시와 암호 |
 | `web/bridge.js` | 실행 환경 구분: iOS 앱(`app`), 웹 블루투스(`web`), 미리보기(`demo`) |
+| `web/plan.js` | BLOCKING 앱의 도면 코드(`BLK1.내용.확인값`)를 읽고 조명과 짝지음. 만드는 쪽은 `blocking` 저장소 `public/index.html`의 `rcPlan`, `rcCode`. 형식을 바꾸면 두 앱을 함께 고친다. 불러오기만으로 조명이 바뀌면 안 된다 |
 | `web/sim.js` | 가상 조명. 시험과 미리보기에 쓴다 |
 | `web/ui.js`, `web/index.html` | 화면 |
 | `Native.swift` | 블루투스, 저장, 공유, 화면 업데이트 받기 |

@@ -107,6 +107,22 @@
         case 'project.edit': { const o = need(this.projects, c.id); o.name = text(c.name, o.name); break; }
         case 'project.del': if (this.projects.length < 2) throw new Error('프로젝트는 하나 이상 있어야 합니다.'); this.projects = this.projects.filter(o => o.id !== c.id); if (this.cur === c.id) this.cur = this.projects[0].id; break;
 
+        // BLOCKING 도면. 도면 하나가 프로젝트 하나입니다. 다시 불러오면 도면에서 온 것만 바꾸고, 조명의 지금 값은 건드리지 않습니다.
+        case 'plan.load': {
+          const { plan, map } = c, old = this.projects.find(o => o.plan && o.plan.src === plan.src), hit = plan.lights.filter(k => map[k.id]), used = hit.map(k => need(this.lights, map[k.id]).id);
+          if (new Set(used).size !== used.length) throw new Error('조명 한 대를 도면의 두 자리에 연결할 수 없습니다.');
+          const o = old || project(text(plan.project ? plan.project + ' · ' + plan.scene : plan.scene, 'BLOCKING 도면')), was = o.plan ? o.plan.map : {}; if (!old) { this.projects.push(o); o.slate.scene = text(plan.no, o.slate.scene, 12); }
+          for (const id of Object.values(was)) delete o.plot.pos[id];
+          for (const k of hit) o.plot.pos[map[k.id]] = { x: k.x, y: k.y, r: k.r };
+          o.plot.props = o.plot.props.filter(q => !q.plan).concat(plan.props.map(q => ({ id: uid(), kind: q.kind, x: q.x, y: q.y, r: q.r, name: q.name, plan: true })), plan.lights.filter(k => !map[k.id]).map(k => ({ id: uid(), kind: 'lamp', x: k.x, y: k.y, r: k.r, name: text(k.name, '', 12), plan: true })));
+          let s = o.scenes.find(q => q.id === (o.plan && o.plan.scene)); const made = !s;
+          if (!s && hit.length) { s = { id: uid(), name: text(plan.scene, '도면'), fade: 0, note: '', values: {} }; for (const l of this.lights) s.values[l.id] = this.clean(l, { ...base(), cct: l.cct ? clamp(5600, ...l.cct) : 5600 }, {}); o.scenes.push(s); }
+          if (s) for (const k of hit) if (made || c.values || was[k.id] !== map[k.id]) { const l = this.light(map[k.id]), v = { ...base(), cct: l.cct ? clamp(5600, ...l.cct) : 5600 }; s.values[l.id] = this.clean(l, v, k.value); }
+          if (s && (made || c.values)) s.note = text(plan.lights.filter(k => k.note).map(k => k.name + ': ' + k.note).join(' / '), '', 200);
+          o.plan = { src: plan.src, map: Object.fromEntries(hit.map(k => [k.id, map[k.id]])), scene: s ? s.id : null }; this.cur = o.id; this.solo = null;
+          break;
+        }
+
         case 'light.add': {
           const m = MODELS[c.model]; if (!m) throw new Error('조명 기종을 선택하세요.');
           const l = { id: c.id || uid(), model: c.model, brand: m.brand, name: text(c.name, m.name), cct: m.cct, color: m.color, gm: m.gm, watt: m.watt, circuit: this.circuits[0].id, node: c.node || null, flipGm: false, dim100: false }; if (c.tags) l.tags = c.tags; if (c.unsure) l.unsure = true; else this.learn(l);
