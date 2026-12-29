@@ -17,7 +17,7 @@
   class Engine {
     constructor(s) {
       s = s || {};
-      this.lights = s.lights || []; this.values = s.values || {}; this.master = s.master == null ? 100 : s.master; this.blackout = !!s.blackout;
+      this.known = s.known || {}; this.lights = s.lights || []; this.values = s.values || {}; this.master = s.master == null ? 100 : s.master; this.blackout = !!s.blackout;
       this.projects = s.projects && s.projects.length ? s.projects : [project('새 프로젝트')];
       this.cur = this.projects.some(p => p.id === s.cur) ? s.cur : this.projects[0].id;
       this.palette = s.palette || []; this.circuits = s.circuits || [{ id: 'c1', name: '회로 1', amp: 16 }];
@@ -25,7 +25,9 @@
       this.solo = null; this.ab = {}; this.undo = []; this.fades = {}; this.ident = {};
       for (const l of this.lights) this.values[l.id] = Object.assign(base(), this.values[l.id]);
     }
-    save() { const { lights, values, master, blackout, projects, cur, palette, circuits, settings } = this; return { v: 1, lights, values, master, blackout, projects, cur, palette, circuits, settings }; }
+    save() { const { lights, values, master, blackout, projects, cur, palette, circuits, settings, known } = this; return { v: 1, lights, values, master, blackout, projects, cur, palette, circuits, settings, known }; }
+    // 등록 전 조명은 모델명을 알려 주지 않습니다. 한 번 고른 기종을 조명의 고유 번호로 기억해 두었다가 다시 등록할 때 제안합니다.
+    learn(l) { for (const k of l.tags || []) { delete this.known[k]; this.known[k] = l.model; } const all = Object.keys(this.known); for (const k of all.slice(0, Math.max(0, all.length - 120))) delete this.known[k]; }
     get p() { return this.projects.find(p => p.id === this.cur); }
     light(id) { return this.lights.find(l => l.id === id); }
     mark() { const p = this.p, s = p.scenes[p.at]; this.undo.push({ ...copy(this.values), _at: { p: p.id, s: s ? s.id : null } }); if (this.undo.length > 40) this.undo.shift(); }
@@ -107,11 +109,11 @@
 
         case 'light.add': {
           const m = MODELS[c.model]; if (!m) throw new Error('조명 기종을 선택하세요.');
-          const l = { id: c.id || uid(), model: c.model, brand: m.brand, name: text(c.name, m.name), cct: m.cct, color: m.color, gm: m.gm, watt: m.watt, circuit: this.circuits[0].id, node: c.node || null, flipGm: false, dim100: false };
+          const l = { id: c.id || uid(), model: c.model, brand: m.brand, name: text(c.name, m.name), cct: m.cct, color: m.color, gm: m.gm, watt: m.watt, circuit: this.circuits[0].id, node: c.node || null, flipGm: false, dim100: false }; if (c.tags) l.tags = c.tags; if (c.unsure) l.unsure = true; else this.learn(l);
           this.lights.push(l); this.values[l.id] = this.clean(l, base(), c.value || {}); if (l.cct) this.values[l.id].cct = clamp(this.values[l.id].cct, ...l.cct);
           break;
         }
-        case 'light.edit': { const l = need(this.lights, c.id), m = MODELS[c.model], old = MODELS[l.model]; if (m && c.model !== l.model) { if (m.brand !== l.brand) throw new Error('같은 제조사의 기종으로만 바꿀 수 있습니다.'); if (l.name === old.name) { l.name = m.name; if (c.name === old.name) c = { ...c, name: m.name }; } if (l.watt === old.watt) l.watt = m.watt; Object.assign(l, { model: c.model, cct: m.cct, color: m.color, gm: m.gm }); const v = this.values[l.id] = this.clean(l, this.values[l.id], {}); if (l.cct) v.cct = clamp(v.cct, ...l.cct); if (v.mode === 'hsi' && !l.color) v.mode = 'cct'; if (v.fx && !m.fx.includes(v.fx)) v.fx = null; } l.name = text(c.name, l.name); if ('watt' in c) l.watt = num(c.watt, 0, 20000, l.watt); if ('circuit' in c && this.circuits.some(o => o.id === c.circuit)) l.circuit = c.circuit; if ('flipGm' in c) l.flipGm = !!c.flipGm; if ('dim100' in c) l.dim100 = !!c.dim100; break; }
+        case 'light.edit': { const l = need(this.lights, c.id), m = MODELS[c.model], old = MODELS[l.model]; if (m && m.brand === l.brand && (c.sure || c.model !== l.model)) { delete l.unsure; if (c.model === l.model) this.learn(l); } if (m && c.model !== l.model) { if (m.brand !== l.brand) throw new Error('같은 제조사의 기종으로만 바꿀 수 있습니다.'); if (l.name === old.name) { l.name = m.name; if (c.name === old.name) c = { ...c, name: m.name }; } if (l.watt === old.watt) l.watt = m.watt; Object.assign(l, { model: c.model, cct: m.cct, color: m.color, gm: m.gm }); const v = this.values[l.id] = this.clean(l, this.values[l.id], {}); if (l.cct) v.cct = clamp(v.cct, ...l.cct); if (v.mode === 'hsi' && !l.color) v.mode = 'cct'; if (v.fx && !m.fx.includes(v.fx)) v.fx = null; this.learn(l); } l.name = text(c.name, l.name); if ('watt' in c) l.watt = num(c.watt, 0, 20000, l.watt); if ('circuit' in c && this.circuits.some(o => o.id === c.circuit)) l.circuit = c.circuit; if ('flipGm' in c) l.flipGm = !!c.flipGm; if ('dim100' in c) l.dim100 = !!c.dim100; break; }
         case 'light.move': { const i = this.lights.findIndex(l => l.id === c.id), j = i + c.by; if (i >= 0 && j >= 0 && j < this.lights.length) this.lights.splice(j, 0, this.lights.splice(i, 1)[0]); break; }
         case 'light.del':
           this.lights = this.lights.filter(l => l.id !== c.id); delete this.values[c.id]; delete this.fades[c.id]; if (this.solo) this.do({ t: 'solo', ids: this.solo }, now);

@@ -5,6 +5,7 @@
   const C = node ? require('./crypto.js') : root.LRCrypto, M = node ? require('./mesh.js') : root.LRMesh, { BRANDS, MODELS } = node ? require('./brands.js') : root.LRBrands;
   const { Mesh, split, joiner, provision, config, ALL, REPLY } = M, U = C.unhex, H = C.hex;
   const SPEED = { safe: { gap: 60, each: 250 }, normal: { gap: 35, each: 150 }, fast: { gap: 20, each: 90 } };
+  const GUESS = { sidus: 'a150c', nanlite: 'pt15x' }, NEW = '새 조명'; // 기종을 고르기 전에 임시로 쓰는 기종과 이름
   const wait = ms => new Promise(r => setTimeout(r, ms));
 
   class Link {
@@ -170,7 +171,9 @@
     changed(values) { this.onChange(!!values); }
     onAdv(a) {
       const prov = a.data && a.data['1827'], prox = a.data && a.data['1828'], t = this.now();
-      if (a.services.includes('1827')) { const old = this.seen.get(a.id); this.seen.set(a.id, { id: a.id, name: a.name || (old && old.name) || '', rssi: a.rssi, at: t, key: prov || '' }); if (!old) this.changed(); }
+      if (a.services.includes('1827')) { const old = this.seen.get(a.id), rssi = old ? old.rssi + (a.rssi - old.rssi) * .3 : a.rssi, at = x => x > -58 ? 3 : x > -75 ? 2 : 1; // 신호가 출렁여도 목록 순서가 자꾸 바뀌지 않게 다듬습니다
+        if (!old) this.no = (this.no || 0) + 1; const near = !old ? at(rssi) : at(rssi + 3) < old.near ? old.near - 1 : at(rssi - 3) > old.near ? old.near + 1 : old.near;
+        this.seen.set(a.id, { id: a.id, no: old ? old.no : this.no, name: a.name || (old && old.name) || '', rssi, near, at: t, key: prov || (old && old.key) || '' }); if (!old) this.changed(); }
       else this.seen.delete(a.id);
       if (!prox || this.pairing) return;
       for (const l of Object.values(this.links)) {
@@ -188,12 +191,14 @@
       if (!this.pairing) await Promise.all(Object.values(this.links).map(l => l.step(out)));
       return out;
     }
-    found() { return [...this.seen.values()].map(d => ({ ...d, model: Object.keys(MODELS).find(k => MODELS[k].find.test(d.name)) || null, brand: /nan|pavo/i.test(d.name) ? 'nanlite' : /aputure|amaran|ls |storm|mc|b7c/i.test(d.name) ? 'sidus' : null })); }
+    tags(d) { return [d.id, ...(d.key.length >= 32 && !/^(..)\1{15}/.test(d.key) ? ['u' + d.key.slice(0, 32)] : [])]; }
+    // 가까운 조명부터. 이름으로 기종을 모르면 전에 고른 기종을 제안합니다.
+    found() { return [...this.seen.values()].sort((a, b) => b.near - a.near || a.no - b.no).map(d => { const model = Object.keys(MODELS).find(k => MODELS[k].find.test(d.name)) || null, old = !model && this.tags(d).map(k => this.engine.known[k]).find(k => MODELS[k]); return { ...d, model: model || old || null, again: !!old }; }).map(d => ({ ...d, brand: d.model ? MODELS[d.model].brand : /nan|pavo/i.test(d.name) ? 'nanlite' : /aputure|amaran|ls |storm|mc|b7c/i.test(d.name) ? 'sidus' : null })); }
 
     // 새 조명 등록. 성공하면 엔진에 넣고 그 조명을 돌려줍니다.
-    async pair(id, model, name, onStep) {
+    async pair(id, model, name, onStep, brand) {
       if (this.pairing) throw new Error('다른 조명을 등록하는 중입니다.');
-      const m = MODELS[model]; if (!m) throw new Error('조명 기종을 선택하세요.');
+      const unsure = !model, tags = this.seen.has(id) ? this.tags(this.seen.get(id)) : [id]; if (unsure) model = GUESS[brand]; const m = MODELS[model]; if (!m) throw new Error('조명 기종을 선택하세요.');
       const link = this.links[m.brand], mesh = link.mesh, addr = mesh.s.next; this.pairing = true; link.pausing = true; let info = null;
       try {
         await link.close(); link.set('pairing'); onStep('조명에 연결하는 중');
@@ -202,7 +207,7 @@
         info = await provision(io, mesh, addr, onStep);
         // 등록된 순간부터 키를 잃으면 조명을 초기화해야 하므로 설정이 끝나기 전에 먼저 저장합니다.
         mesh.s.next = addr + info.elements; this.dirty();
-        const lid = 'L' + H(C.random(4)); this.engine.do({ t: 'light.add', id: lid, model, name, node: { addr, key: info.devKey, elements: info.elements, ready: false } }, this.now()); link.sync(); this.seen.delete(id); this.dirty();
+        const lid = 'L' + H(C.random(4)); this.engine.do({ t: 'light.add', id: lid, model, unsure, tags, name: name || (unsure ? NEW : ''), node: { addr, key: info.devKey, elements: info.elements, ready: false } }, this.now()); link.sync(); this.seen.delete(id); this.dirty();
         await link.close(); onStep('조명을 설정하는 중'); await this.configure(lid, id, onStep);
         return this.engine.light(lid);
       } catch (e) {

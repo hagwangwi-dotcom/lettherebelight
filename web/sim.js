@@ -10,7 +10,7 @@
     reset() { this.net = null; this.s = { on: true, int: 20, mode: 'cct', cct: 5600, gm: 0, hue: 0, sat: 0, fx: null }; this.app = false; this.bound = false; this.binds = new Set(); this.pv = null; this.got = 0; }
     adopt(net, addr, devKey, ready) { this.addr = addr; this.net = new Mesh({ ...net, src: addr, seq: 1 }); this.net.devKeys.set(addr, unhex(devKey)); this.devKey = devKey; if (!ready) this.net.app = null; this.app = this.bound = !!ready; this.slot = ready ? net.appKey : this.sidus || this.w.o.slot === null ? null : this.w.o.slot || NAN.factoryKey; }
     adv() {
-      const name = this.sidus ? this.m.maker + ' ' + this.m.name : 'NanGuang';
+      const name = this.label != null ? this.label : this.sidus ? this.m.maker + ' ' + this.m.name : 'NanGuang';
       return this.net ? { id: this.id, name, rssi: -55, services: ['1828'], data: { 1828: hex(cat([0], this.net.netId)) } } : { id: this.id, name, rssi: -48, services: ['1827'], data: { 1827: hex(cat(new Uint8Array(16).fill(this.id.length), [0, 0])) } };
     }
     chars() { return [...(this.net ? ['2add', '2ade'] : ['2adb', '2adc']), ...(this.sidus ? [] : ['fff1', 'fff2'])]; }
