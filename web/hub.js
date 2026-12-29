@@ -20,7 +20,7 @@
     set(state) { if (this.state !== state) { this.state = state; this.hub.changed(); } }
 
     async attach(id, provisioning) {
-      const g = await this.hub.bt.connect(id); this.id = id; this.max = Math.max(20, g.max || 20); this.proof = false; this.join = joiner(); this.inbox = []; this.want = null;
+      const g = await this.hub.bt.connect(id); this.id = id; this.nth = (this.nth || 0) + 1; this.max = Math.max(20, g.max || 20); this.proof = false; this.join = joiner(); this.inbox = []; this.want = null;
       if (g.chars.includes('fff2')) { // Nanlite 무선 모듈은 먼저 인사를 해야 명령을 받습니다.
         if (g.chars.includes('fff1')) await this.hub.bt.notify(id, 'fff1');
         await this.hub.bt.write(id, 'fff2', H(C.ascii('$FSCCMD001$\r\n'))); await wait(this.hub.fast ? 5 : 600);
@@ -43,6 +43,12 @@
       } catch (e) { this.fails++; this.retryAt = this.hub.now() + Math.min(15000, 800 * 2 ** this.fails); await this.close(); this.set('idle'); throw e; }
     }
     async close() { const id = this.id; this.id = null; if (id) { try { await this.hub.bt.disconnect(id); } catch {} } }
+    // 끊겨 있으면 다시 연결될 때까지 잠시 기다립니다. 방금 기다렸다 실패했으면 조명마다 또 기다리지 않습니다.
+    async back() {
+      const t = this.hub.now(), ms = this.hub.fast ? 1500 : 12000; if (this.state !== 'ready' && t - (this.gave || 0) < 5000) return false;
+      while (this.state !== 'ready') { if (this.hub.power === 'off' || this.hub.power === 'denied') return false; if (this.hub.now() - t > ms) { this.gave = this.hub.now(); return false; } await wait(this.hub.fast ? 10 : 100); }
+      return true;
+    }
     lost() { this.id = null; if (this.want) { this.want.no(new Error('조명과 연결이 끊겼습니다. 가까이에서 다시 해보세요.')); this.want = null; } if (!this.pausing) { this.retryAt = this.hub.now() + 400; this.set('idle'); } }
 
     async onData(bytes) {
@@ -271,10 +277,14 @@
       this.pairing = link.pausing = true;
       try { await this.configure(lid, null, onStep); } finally { this.pairing = link.pausing = false; if (link.state !== 'ready') { await link.close(); link.set('idle'); } this.changed(true); }
     }
-    // 조명을 우리 네트워크에서 풀어 제조사 앱에서 다시 쓸 수 있게 합니다. 응답이 없어도 목록에서는 지웁니다.
-    async remove(lid) {
+    // 조명을 우리 네트워크에서 풀어 제조사 앱에서 다시 쓸 수 있게 합니다. 
+    // 응답이 없으면 목록에 남기고 false를 돌려줍니다. 지워 버리면 키를 잃어 본체에서 초기화해야 하기 때문입니다. force면 응답과 관계없이 지웁니다.
+    async remove(lid, force) {
       const l = this.engine.light(lid), link = this.links[l.brand]; let freed = false;
-      if (l.node && link.state === 'ready') try { await link.ask(l.node.addr, config.reset(), U(l.node.key), [0x80, 0x4a], this.fast ? 100 : 1200); freed = true; } catch {}
+      if (this.pairing) throw new Error('다른 조명을 등록하는 중입니다.');
+      // 연결을 이어 주던 조명을 풀면 연결이 끊깁니다. 묻는 사이에 끊겼으면 다시 연결한 뒤 한 번 더 묻습니다.
+      if (l.node && !force) for (let k = 0; k < 2 && !freed; k++) { if (!await link.back()) break; const n = link.nth; try { await link.ask(l.node.addr, config.reset(), U(l.node.key), [0x80, 0x4a], this.fast ? 100 : 1200); freed = true; } catch { if (link.nth === n && link.state === 'ready') break; } }
+      if (!this.engine.light(lid)) return freed; if (l.node && !freed && !force) return false;
       this.engine.do({ t: 'light.del', id: lid }, this.now()); link.sh.delete(lid); link.health.delete(lid); link.sync(); if (!link.lights.length) { await link.close(); link.set('idle'); }
       this.dirty(); this.changed(true); return freed;
     }
