@@ -3,7 +3,7 @@ const NAME = 'light-remote', FILES = ['./', 'crypto.js', 'mesh.js', 'brands.js',
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin || /\/version\.json$/.test(e.request.url)) return; // 버전 번호는 저장해 둔 옛 값을 쓰면 안 됩니다
   const net = fetch(e.request, { cache: 'no-cache' }).then(r => { if (r.ok) { const k = r.clone(); caches.open(NAME).then(c => c.put(e.request, k)); } return r; });
   e.respondWith(Promise.race([net, new Promise((_, no) => setTimeout(no, 4000))]).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || net)));
 });

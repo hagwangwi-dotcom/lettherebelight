@@ -28,7 +28,7 @@
     sel = new Set([...sel].filter(id => E.light(id)));
     $('#proj').textContent = E.p.name; $('#undo').disabled = !E.undo.length; document.body.classList.toggle('black', E.blackout); document.body.classList.toggle('night', !!E.settings.night);
     if (active !== 'master') $('#master').value = E.master; $('#master-o').value = $('#master').value + '%'; $('#black').setAttribute('aria-pressed', E.blackout); $('#black').textContent = E.blackout ? '켜기' : '소등'; $('#map').hidden = view !== 'lights' && view !== 'plot'; $('#map').setAttribute('aria-pressed', view === 'plot');
-    const bar = $('#bar'); bar.hidden = !E.solo; bar.innerHTML = E.solo ? `<div><span>${E.solo.length}대만 켜 보는 중</span><button data-do="unsolo">모두 보기</button></div>` : '';
+    const fresh = news && news.state === 'ready' && news.next !== skipped, bar = $('#bar'); bar.hidden = !E.solo && !fresh; bar.innerHTML = (E.solo ? `<div><span>${E.solo.length}대만 켜 보는 중</span><button data-do="unsolo">모두 보기</button></div>` : '') + (fresh ? '<div class="new" role="status"><span>새 버전이 나왔습니다<small>새로고침하는 동안 조명과 잠시 끊깁니다</small></span><button data-do="later">나중에</button><button data-do="renew">새로고침</button></div>' : '');
     for (const b of $$('#nav button')) b.dataset.v === (view === 'plot' ? 'lights' : view) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
     for (const v of $$('.view')) v.hidden = v.id !== 'v-' + view;
     ({ lights: drawLights, plot: drawPlot, scenes: drawScenes, log: drawLog, tools: drawTools })[view](); paint(); panel(); links();
@@ -137,11 +137,15 @@
   // ── 도구 ──
   const kw = n => n >= 1000 ? (n / 1000).toFixed(2).replace(/0$/, '') + 'kW' : n + 'W';
   // ── 버전과 업데이트 ──
-  const BUILD = document.querySelector('meta[name=build]').content; let news = null;
+  const BUILD = document.querySelector('meta[name=build]').content; let news = null, skipped = 0, lookedAt = 0;
+  const heard = u => { news = u; if (E) draw(); };
+  // 켜 둔 채로도 새 버전을 알 수 있게 가끔 확인합니다. 인터넷이 없으면 조용히 넘어갑니다.
+  const lookout = () => { if (!BR.update || document.visibilityState !== 'visible' || now() - lookedAt < 600000) return; lookedAt = now(); BR.update.check().then(heard, () => {}); };
+  const renew = async () => { if (hub.pairing) return toast('조명 등록이 끝난 뒤 새로고침하세요.'); await store(); BR.update.apply().catch(e => toast(e.message)); };
   function version() {
-    const show = (u, wait) => { news = u || news; const s = news && news.state, m = wait ? '새 버전을 확인하고 있습니다…' : !BR.update ? '이 화면은 인터넷에 연결된 상태로 다시 열면 최신 버전이 됩니다.' : s === 'ready' ? `새 버전을 받아 두었습니다(버전 ${news.next}). 다음에 앱을 켤 때 저절로 적용됩니다. 지금 적용하면 조명과 잠시 끊겼다가 다시 연결됩니다.` : s === 'app' ? '새 버전을 쓰려면 앱 파일을 새로 받아 Swift Playgrounds에서 열어야 합니다. 그 전까지는 지금 버전을 그대로 쓸 수 있습니다.' : s === 'offline' ? '새 버전을 확인하지 못했습니다. 인터넷 연결을 확인하세요. 지금 버전은 그대로 쓸 수 있습니다.' : '최신 버전입니다.';
-      dialog(`<h2>버전 ${esc(BUILD)}</h2><p id="q-news">${m}</p><div class="act">${!wait && BR.update ? s === 'ready' ? '<button class="go" id="q-apply">지금 적용</button>' : '<button id="q-check">다시 확인</button>' : ''}<button data-close>닫기</button></div>`);
-      const a = $('#q-apply'), c = $('#q-check'); if (a) a.onclick = async () => { a.disabled = true; await store(); BR.update.apply().catch(e => toast(e.message)); }; if (c) c.onclick = look; };
+    const show = (u, wait) => { news = u || news; const s = news && news.state, m = wait ? '새 버전을 확인하고 있습니다…' : !BR.update ? '이 화면은 인터넷에 연결된 상태로 다시 열면 최신 버전이 됩니다.' : s === 'ready' && BR.mode === 'web' ? `새 버전이 나왔습니다(버전 ${news.next}). 새로고침하면 바로 적용됩니다. 조명과 잠시 끊기고, 브라우저에 따라 조명을 다시 골라야 할 수 있습니다.` : s === 'ready' ? `새 버전을 받아 두었습니다(버전 ${news.next}). 다음에 앱을 켤 때 저절로 적용됩니다. 지금 새로고침하면 조명과 잠시 끊겼다가 다시 연결됩니다.` : s === 'app' ? '새 버전을 쓰려면 앱 파일을 새로 받아 Swift Playgrounds에서 열어야 합니다. 그 전까지는 지금 버전을 그대로 쓸 수 있습니다.' : s === 'offline' ? '새 버전을 확인하지 못했습니다. 인터넷 연결을 확인하세요. 지금 버전은 그대로 쓸 수 있습니다.' : '최신 버전입니다.';
+      dialog(`<h2>버전 ${esc(BUILD)}</h2><p id="q-news">${m}</p><div class="act">${!wait && BR.update ? s === 'ready' ? '<button class="go" id="q-apply">새로고침</button>' : '<button id="q-check">다시 확인</button>' : ''}<button data-close>닫기</button></div>`);
+      const a = $('#q-apply'), c = $('#q-check'); if (a) a.onclick = renew; if (c) c.onclick = look; };
     const look = () => { show(null, true); const open = $('#q-news'); BR.update.check().catch(() => ({ state: 'offline' })).then(u => { if (D.open && open.isConnected) show(u); }); };
     BR.update && !(news && news.state === 'ready') ? look() : show();
   }
@@ -274,7 +278,7 @@
     $('#master').oninput = e => { active = 'master'; $('#master-o').value = e.target.value + '%'; run({ t: 'master', v: e.target.value }, true); paint(); fills(); }; $('#master').onchange = () => { active = null; };
   }
   const DO = {
-    unsolo: () => run({ t: 'solo' }), group: () => sel.size ? form('그룹 만들기', field('q-name', '이름', '그룹 ' + (E.p.groups.length + 1)) + `<p>${picked().map(l => esc(l.name)).join(', ')}</p>`, () => run({ t: 'group.save', name: $('#q-name').value, ids: [...sel] })) : toast('그룹에 넣을 조명을 먼저 선택하세요.'),
+    renew, later: () => { skipped = news.next; draw(); toast('더보기의 버전에서 언제든 새로고침할 수 있습니다.'); }, unsolo: () => run({ t: 'solo' }), group: () => sel.size ? form('그룹 만들기', field('q-name', '이름', '그룹 ' + (E.p.groups.length + 1)) + `<p>${picked().map(l => esc(l.name)).join(', ')}</p>`, () => run({ t: 'group.save', name: $('#q-name').value, ids: [...sel] })) : toast('그룹에 넣을 조명을 먼저 선택하세요.'),
     keep: () => { const l = picked().find(x => tab === 'hsi' || E.values[x.id].mode === 'hsi' ? x.color : x.cct); if (l && run({ t: 'color.save', id: l.id }, true)) { panel(); toast('내 색에 저장했습니다. 길게 누르면 지울 수 있습니다.'); } }, photo,
     place: () => { const u = E.lights.filter(l => !E.p.plot.pos[l.id]); u.forEach((l, i) => run({ t: 'plot.light', id: l.id, x: .12 + .19 * (i % 5), y: .12 + .14 * Math.floor(i / 5), r: 90 }, true)); draw(); },
     scene: () => form('씬 저장', field('q-name', '이름', '씬 ' + (E.p.scenes.length + 1)) + fadeSel(0), () => run({ t: 'scene.save', name: $('#q-name').value, fade: $('#q-fade').value })),
@@ -329,8 +333,8 @@
   }
   $('#undo').innerHTML = ic('undo'); $('#map').innerHTML = ic('plot'); $('#etc').innerHTML = ic('more'); $('#clear').innerHTML = ic('x'); $('#nav').innerHTML = [['lights', '조명'], ['scenes', '씬'], ['log', '기록'], ['tools', '더보기']].map(([k, n]) => `<button data-v="${k}">${ic(k === 'tools' ? 'more' : k)}<span>${n}</span></button>`).join('');
   if (innerHeight < 700 && innerWidth < 820) $('#panel').classList.add('mini');
-  sliders(); keys(); clicks(); plotEvents(); addEventListener('resize', () => E && (panel(), paint())); for (const v of ['pagehide', 'visibilitychange']) addEventListener(v, () => { if (dirty) store(); }); BR.on('update', u => { news = u; if (view === 'tools') drawTools(); }); BR.on('background', () => { if (dirty) store(); });
-  BR.load().then(s => start(s || (BR.real ? null : sample()))).then(() => { if (!BR.real && E.light('n1')) { sel = new Set(['n1', 'n2'].filter(i => E.light(i))); draw(); } BR.ready(); }).catch(e => {
+  sliders(); keys(); clicks(); plotEvents(); addEventListener('resize', () => E && (panel(), paint())); for (const v of ['pagehide', 'visibilitychange']) addEventListener(v, () => { if (dirty) store(); }); BR.on('update', heard); document.addEventListener('visibilitychange', lookout); setInterval(lookout, 60000); BR.on('background', () => { if (dirty) store(); });
+  BR.load().then(s => start(s || (BR.real ? null : sample()))).then(() => { if (!BR.real && E.light('n1')) { sel = new Set(['n1', 'n2'].filter(i => E.light(i))); draw(); } BR.ready(); setTimeout(lookout, 3000); }).catch(e => {
     // 저장 내용을 읽지 못했을 때 빈 상태로 시작하면 조명 키를 덮어쓰므로 멈추고 알립니다.
     D.dataset.hold = 1; D.innerHTML = '<h2>저장된 내용을 열 수 없습니다</h2><p>조명 키를 지키기 위해 아무것도 바꾸지 않았습니다. 앱을 완전히 닫았다가 다시 열어 보세요.</p><p id="q-why"></p>'; $('#q-why').textContent = e.message; D.showModal();
   });
