@@ -3,14 +3,14 @@
   'use strict';
   const node = typeof module !== 'undefined' && module.exports;
   const C = node ? require('./crypto.js') : root.LRCrypto, M = node ? require('./mesh.js') : root.LRMesh, { BRANDS, MODELS } = node ? require('./brands.js') : root.LRBrands;
-  const { Mesh, split, joiner, provision, config, ALL } = M, U = C.unhex, H = C.hex;
+  const { Mesh, split, joiner, provision, config, ALL, REPLY } = M, U = C.unhex, H = C.hex;
   const SPEED = { safe: { gap: 60, each: 250 }, normal: { gap: 35, each: 150 }, fast: { gap: 20, each: 90 } };
   const wait = ms => new Promise(r => setTimeout(r, ms));
 
   class Link {
     constructor(hub, brand, saved) {
       this.hub = hub; this.brand = brand; this.codec = BRANDS[brand].codec; this.mesh = new Mesh(saved, () => hub.dirty());
-      this.state = 'idle'; this.id = null; this.sh = new Map(); this.health = new Map(); this.next = 0; this.busy = false; this.waiters = []; this.fails = 0; this.retryAt = 0; this.pollAt = 0; this.wasCut = false; this.pausing = false;
+      this.state = 'idle'; this.id = null; this.sh = new Map(); this.health = new Map(); this.next = 0; this.busy = false; this.waiters = []; this.fails = 0; this.retryAt = 0; this.pollAt = 0; this.wasCut = false; this.pausing = false; this.log = [];
       this.sync(); if (hub.engine) for (const l of this.lights) this.shadow(l);
     }
     get lights() { return this.hub.engine.lights.filter(l => l.brand === this.brand && l.node); }
@@ -29,7 +29,7 @@
       this.tx = tx; await this.hub.bt.notify(id, rx);
     }
     async raw(pdu) { const id = this.id; for (const p of split(pdu, this.max)) { if (this.id !== id || !id) throw new Error('조명과 연결이 끊겼습니다.'); await this.hub.bt.write(id, this.tx, H(p)); } }
-    async allow() { for (const p of this.mesh.filter(this.lights.map(l => l.node.addr))) await this.raw(p); }
+    async allow() { for (const p of this.mesh.filter(this.codec.listed ? this.lights.map(l => l.node.addr) : null)) await this.raw(p); }
     async open(id) {
       this.set('connecting');
       try {
@@ -48,10 +48,13 @@
       this.heard = this.hub.now(); const pdu = this.join(bytes); if (!pdu) return;
       if ((pdu[0] & 63) === 3) { if (this.want) { const w = this.want; this.want = null; w.ok(pdu); } else this.inbox.push(pdu); return; }
       const iv = this.mesh.txIv, r = this.mesh.receive(pdu); if (!r) return; this.proof = true;
-      if (r.beacon && this.mesh.txIv !== iv) this.allow().catch(() => {}); // 네트워크 번호가 바뀌면 앞서 보낸 허용 목록은 무시됐을 수 있습니다
+      if (r.beacon && this.codec.listed && this.mesh.txIv !== iv) this.allow().catch(() => {}); // 네트워크 번호가 바뀌면 앞서 보낸 허용 목록은 무시됐을 수 있습니다
       if (r.reply) this.raw(r.reply).catch(() => {});
       for (const w of [...this.waiters]) if (w.test(r)) { this.waiters.splice(this.waiters.indexOf(w), 1); w.ok(r); }
+      if (r.msg && !r.other) { this.log.push((r.dev ? '설정 ' : r.dst === REPLY ? '답(1) ' : '답 ') + r.src.toString(16) + ' ' + H(r.msg)); if (this.log.length > 60) this.log.shift(); }
       if (!r.msg || r.dev) return;
+      // 0x0001로 오는 답은 형식이 실제 조명에서 확인되지 않았습니다. 켜짐 표시를 잘못 읽으면 조작이 막히므로 점검용으로만 남깁니다.
+      if (r.dst === REPLY) return;
       // 다른 사람이 방금 이 조명을 조작함: 확인 안 된 우리 명령을 다시 보내 다투지 않고, 조명에 물어 결과를 따릅니다.
       if (r.other) { if (this.codec.isSet(r.msg)) for (const l of this.lights) if (r.dst === l.node.addr || r.dst === ALL) { const s = this.shadow(l); s.settle = s.nag = 0; s.redo = null; s.ok = true; s.yield = this.hub.now(); this.healthOf(l).asked = 0; this.pollAt = Math.max(this.pollAt, this.hub.now() + 150); } return; }
       const l = this.lights.find(x => x.node.addr === r.src); if (!l) return;
@@ -202,12 +205,22 @@
             const rest = v.filter(x => x.model.length === 2); for (let i = 0; i < rest.length && quiet < 3; i++) { say(`제어 기능 연결 ${i + 1}/${rest.length}`); try { await one(rest[i], 2); } catch (e) { if (link.id !== id) throw e; quiet++; } }
             return ok;
           };
-          const addKey = async tries => { const k = await link.ask(addr, config.appKeyAdd(link.mesh.app), key, [0x80, 0x03], 0, tries); if (k[2] !== 0) throw Object.assign(new Error(`조명이 제어 키를 거절했습니다(코드 ${k[2]}).`), { no: true }); keyed = true; };
+          const addKey = async tries => { const k = await link.ask(addr, config.appKeyAdd(link.mesh.app), key, [0x80, 0x03], 0, tries); if (k[2] === 6 && known) return 'taken'; if (k[2] !== 0) throw Object.assign(new Error(`조명이 제어 키를 거절했습니다(코드 ${k[2]}).`), { no: true }); keyed = true; };
           const listed = async () => { say('구성 정보 확인'); const v = config.models(await link.ask(addr, config.composition(), key, [2])); if (!v.some(x => x.model.length === 4)) throw new Error('이 조명에서 제어 기능을 찾지 못했습니다.'); return v; };
           if (known) {
             // 제어 기능 번호를 이미 아는 제조사(Nanlite)는 구성 정보를 묻지 않습니다. 답이 없어도 명령은 받았을 수 있어, 끝에 실제로 말을 듣는지로 판단합니다.
             const id = link.id, quiet = async f => { try { return await f(); } catch (e) { if (e.no || !id || link.id !== id) throw e.no ? e : new Error('조명과 연결이 끊겼습니다.'); return null; } };
-            if (!keyed) { say('제어 키 전달'); await quiet(() => addKey(2)); }
+            // 이미 우리 키로 쓰고 있는 튜브가 없으면 공장 키에 맞춥니다.
+            if (link.codec.factoryKey && link.mesh.s.appKey !== link.codec.factoryKey && !link.lights.some(x => x.id !== lid && x.node.ready)) { link.mesh.setApp(link.codec.factoryKey); keyed = false; this.dirty(); }
+            let taken = false; if (!keyed) { say('제어 키 전달'); taken = await quiet(() => addKey(2)) === 'taken'; }
+            // 자리가 차 있다고 해도 같은 키일 수 있으니 먼저 말을 듣는지 보고, 아니면 옛 키를 지우고 다시 넣습니다.
+            if (taken) {
+              say('기존 키 확인'); await quiet(() => one(known[0], 2));
+              if (!await link.probe(addr)) {
+                say('기존 키 교체'); const d = await quiet(() => link.ask(addr, config.appKeyDelete(), key, [0x80, 0x03], 0, 2)); if (d && d[2] !== 0) throw new Error(`조명이 기존 제어 키를 지우지 못하게 합니다(코드 ${d[2]}).`);
+                say('제어 키 전달'); if (await quiet(() => addKey(2)) === 'taken') throw new Error('조명이 제어 키를 거절했습니다(코드 6).');
+              }
+            }
             say('제어 기능 연결'); const ok = await quiet(() => one(known[0], 2));
             if (ok === false) { const v = await listed(); say('제어 기능 연결'); if (!await bind(v)) throw new Error('조명이 제어 기능 연결을 거절했습니다.'); }
             else if (!ok) { say('응답 확인'); if (!await link.probe(addr)) throw new Error('조명이 설정 명령에 답하지 않습니다.'); }
@@ -241,6 +254,12 @@
       if (l.node && link.state === 'ready') try { await link.ask(l.node.addr, config.reset(), U(l.node.key), [0x80, 0x4a], this.fast ? 100 : 1200); freed = true; } catch {}
       this.engine.do({ t: 'light.del', id: lid }, this.now()); link.sh.delete(lid); link.health.delete(lid); link.sync(); if (!link.lights.length) { await link.close(); link.set('idle'); }
       this.dirty(); this.changed(true); return freed;
+    }
+    // 문제를 찾을 때 쓰는 점검 정보. 조명이 보낸 답만 담고 키는 넣지 않습니다.
+    async report(lid) {
+      const l = this.engine.light(lid), link = this.links[l.brand]; if (!l.node) return '등록되지 않은 조명입니다.';
+      let heard = null; if (link.state === 'ready' && !this.pairing) { heard = await link.probe(l.node.addr).catch(() => false); }
+      return [`${MODELS[l.model].maker} ${MODELS[l.model].name}`, `연결 ${link.state} · 설정 ${l.node.ready ? '끝남' : '덜 됨'} · 기능 묶음 ${l.node.elements}개 · 번호 ${l.node.addr.toString(16)}`, `상태 질문에 답 ${heard == null ? '확인 못 함' : heard ? '있음' : '없음'}`, ...link.log.filter(x => x.split(' ')[1] === l.node.addr.toString(16)).slice(-40)].join('\n');
     }
     // 소등 중에 본체에서 켜진 조명을 다시 끕니다.
     enforce(id) { const l = this.engine.light(id), link = l && l.node && this.links[l.brand]; if (link) { Object.assign(link.shadow(l), { on: null, pre: 0, int: null, look: '', ok: false, tries: 0 }); link.healthOf(l).lit = false; this.changed(); } }

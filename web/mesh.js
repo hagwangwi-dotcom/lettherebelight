@@ -21,6 +21,8 @@
     }
     // 아이폰과 아이패드가 같은 네트워크를 쓸 때 주소가 겹치지 않도록 기기마다 따로 정합니다.
     static source() { return 0x7000 + (rd(C.random(2), 0, 2) % 0x0F00); }
+    // 제어 키를 바꿉니다. 이미 다른 키로 설정된 조명은 말을 듣지 않게 되므로 그런 조명이 없을 때만 씁니다.
+    setApp(key) { this.s.appKey = key; this.app = unhex(key); this.aid = C.k4(this.app); this.save(); }
     // 앱이 갑자기 꺼져도 번호가 되돌아가지 않도록 미리 묶어서 저장합니다.
     nextSeq() {
       if (this.seq >= SEQ_LIMIT) { this.s.src = Mesh.source(); this.seq = 1; this.reserved = 1; }
@@ -56,10 +58,11 @@
       return { pdus: Array.from({ length: n + 1 }, (_, o) => seg(o, o ? this.nextSeq() : seq0)), n, zero, dst, again: o => seg(o, this.nextSeq()) };
     }
     control(dst, op, params, src) { return cat([0], this.network(1, 7, this.nextSeq(), src || this.s.src, dst, cat([op], params), this.txIv)); }
-    // 연결한 조명이 우리에게 넘겨줄 메시지의 받는 주소를 정합니다. 차단 목록을 무시하는 조명이 있어 허용 목록을 씁니다.
+    // 연결한 조명이 우리에게 넘겨줄 메시지를 정합니다. addrs가 없으면 빈 차단 목록(모두 받기), 있으면 허용 목록입니다.
+    // Aputure·amaran은 빈 차단 목록으로 실제 조명이 움직인 것이 확인됐으므로 바꾸지 않습니다. Nanlite는 공개 분석 문서대로 허용 목록을 씁니다.
     // 우리 주소, Aputure가 답을 보내는 0x0001, 전체, 조명 그룹, 그리고 다른 휴대폰의 조작을 보기 위한 조명 주소들 순서입니다.
     filter(addrs) {
-      const pdu = p => cat([2], this.network(1, 0, this.nextSeq(), this.s.src, 0, p, this.txIv, true)), all = [this.s.src, REPLY, ALL, 0xC000, ...(addrs || [])], out = [pdu(Uint8Array.of(0, 0))];
+      const pdu = p => cat([2], this.network(1, 0, this.nextSeq(), this.s.src, 0, p, this.txIv, true)), all = [this.s.src, REPLY, ALL, 0xC000, ...(addrs || [])]; if (!addrs) return [pdu(Uint8Array.of(0, 1))]; const out = [pdu(Uint8Array.of(0, 0))];
       for (let i = 0; i < all.length; i += 5) out.push(pdu(cat([1], ...all.slice(i, i + 5).map(a => be(a, 2)))));
       return out;
     }
@@ -164,6 +167,7 @@
   const config = {
     composition: () => Uint8Array.of(0x80, 0x08, 0),
     appKeyAdd: key => cat([0, 0, 0, 0], key),
+    appKeyDelete: () => Uint8Array.of(0x80, 0, 0, 0, 0),
     bind: (el, model) => cat([0x80, 0x3d], le(el), [0, 0], model),
     reset: () => Uint8Array.of(0x80, 0x49),
     // 구성 정보에서 제어 키를 연결할 기능 찾기 → [{ element, model }]. 제조사 기능(4바이트)이 앞, 표준 기능(2바이트)이 뒤.

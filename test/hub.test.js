@@ -25,7 +25,21 @@ const settle = async (e, w, ms) => { const t = Date.now(); while (Date.now() - t
     else { ok('난라이트 설정이 안 되면 멈춘 단계를 알림', err && err.lid === l.id && /응답 확인/.test(err.message) && !l.node.ready && hub.status(l).s === 'setup', err && err.message); w.o.config = null; const again = await hub.finish(l.id, () => {}).then(() => null, x => x.message); ok('설정 마저 하기로 이어서 끝냄', !again && l.node.ready, again); }
     stop(); w.scan(false); }
 
-  // 1-3. Aputure: 등록 직후 바로 눌러도 통하고, 0x0001로 오는 답을 읽는다. 옛 버전처럼 제조사 기능에만 연결된 조명은 "설정 다시 하기"로 고친다
+  // 난라이트의 제어 키 자리: 공장 키가 든 새 튜브, 옛 버전에서 코드 6으로 멈춘 튜브, 다른 키가 든 튜브, 이미 우리 키를 쓰는 튜브가 있을 때
+  { const go = async (opts, prep) => { const e = new Engine(), w = new SimBT({ delay: 0, advert: 60, ...opts }), nets = { sidus: Mesh.create(), nanlite: Mesh.create() }, own = nets.nanlite.appKey, hub = new Hub(e, w, { networks: nets, fast: true }), stop = run(hub); hub.discover = true; w.add('n', 'pt15x'); await wait(120); const r = await prep({ e, w, hub, nets, own }); stop(); w.scan(false); return r; };
+    const works = async (e, w, l, id, int) => { e.do({ t: 'set', map: { [l.id]: { on: true, int, mode: 'cct', cct: 3200 } } }, Date.now()); await wait(1200); return w.get(id).s.int === int && w.get(id).s.cct === 3200; };
+    ok('난라이트: 공장 키가 든 튜브', await go({}, async t => { const l = await t.hub.pair('n', 'pt15x', '', () => {}); return t.nets.nanlite.appKey !== t.own && await works(t.e, t.w, l, 'n', 35); }));
+    ok('난라이트: 코드 6으로 멈췄던 튜브를 초기화 없이 이어서 설정', await go({ config: 'dead' }, async t => { const x = await t.hub.pair('n', 'pt15x', '', () => {}).catch(x => x); t.hub.links.nanlite.mesh.setApp(t.own); t.w.o.config = null; await t.hub.finish(x.lid, () => {}); return works(t.e, t.w, t.e.light(x.lid), 'n', 36); }));
+    ok('난라이트: 다른 키가 든 튜브는 지우고 다시 넣음', await go({ slot: '12'.repeat(16) }, async t => { const l = await t.hub.pair('n', 'pt15x', '', () => {}); return works(t.e, t.w, l, 'n', 37); }));
+    ok('난라이트: 이미 쓰던 튜브의 키는 바꾸지 않음', await go({ slot: null }, async t => { const a = await t.hub.pair('n', 'pt15x', '', () => {}); t.hub.links.nanlite.mesh.setApp(t.own); const n = t.w.get('n'); n.net.app = Uint8Array.from(Buffer.from(t.own, 'hex')); n.net.aid = t.hub.links.nanlite.mesh.aid; n.slot = t.own;
+      t.w.o.slot = undefined; t.w.add('m', 'pt30x'); await wait(150); const b = await t.hub.pair('m', 'pt30x', '', () => {}); return t.nets.nanlite.appKey === t.own && await works(t.e, t.w, a, 'n', 38) && await works(t.e, t.w, b, 'm', 39); })); }
+
+  // 버전 5에서 생긴 고장: 0x0001로 오는, 켜짐 표시가 없는 답을 믿어 조명이 꺼진 줄 알고 조작을 보내지 않음
+  { const e = new Engine(), w = new SimBT({ delay: 0, advert: 60, reply1: true }), hub = new Hub(e, w, { fast: true }), stop = run(hub); hub.discover = true; w.add('n', 'a150c'); await wait(120); const l = await hub.pair('n', 'a150c', '', () => {}), s = w.get('n').s, bad = [];
+    e.do({ t: 'set', map: { [l.id]: { on: true, int: 50 } } }, Date.now()); await wait(2500); for (const v of [60, 70, 80]) { e.do({ t: 'set', map: { [l.id]: { int: v } } }, Date.now()); await wait(700); if (s.int !== v || !e.values[l.id].on) bad.push([v, s.int, e.values[l.id].on]); }
+    ok('답을 믿을 수 없는 조명도 조작이 계속 통함', !bad.length, bad); const t = await hub.report(l.id), n = hub.nets.sidus; ok('점검 정보에 답은 있고 키는 없음', /답\(1\)/.test(t) && /답 있음/.test(t) && ![n.netKey, n.appKey, l.node.key].some(k => t.includes(k)), t); stop(); w.scan(false); }
+
+  // 1-3. Aputure: 등록 직후 바로 눌러도 통하고, 옛 버전처럼 제조사 기능에만 연결된 조명은 "설정 다시 하기"로 고친다
   { const e = new Engine(), w = new SimBT({ delay: 0, advert: 60, max: 20 }), hub = new Hub(e, w, { fast: true }), stop = run(hub); hub.discover = true; w.add('b', 'b7c'); await wait(120); const l = await hub.pair('b', 'b7c', '', () => {}), x = w.get('b');
     ok('B7c 등록 때 응답까지 확인', hub.status(l).s === 'ok' && x.binds.size === 4, [hub.status(l), [...x.binds]]);
     const go = async v => { e.do({ t: 'set', map: { [l.id]: { on: true, mode: 'cct', ...v } } }, Date.now()); await wait(1200); return x.s.on && x.s.int === v.int && x.s.cct === v.cct; }; ok('등록 직후 바로 눌러도 명령이 통함', await go({ int: 10, cct: 3200 }), x.s);

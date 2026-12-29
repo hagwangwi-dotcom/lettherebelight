@@ -74,6 +74,10 @@
   let roll = 0;
   const nan = (fn, type, opt, v) => { roll = (roll + 1) & 7; return Uint8Array.of(0xC1, 0x11, 0x11, roll, fn, type, opt, v >> 8, v & 255, 0, 1); };
   const nanlite = {
+    listed: true, // 연결 필터로 허용 목록을 씀
+    // 공장에서 제어 키 자리에 이 값이 이미 들어 있어 다른 키를 넣으면 거절합니다(코드 6). 메시 규격서에 실린 공개 예제 값이라 비밀이 아닙니다.
+    // 남이 조작하지 못하게 막는 것은 앱이 무작위로 만드는 네트워크 키(netKey)입니다.
+    factoryKey: '63964771734fbd76e3b40519d1d94a48',
     models: [{ element: 0, model: Uint8Array.of(0x11, 0x11, 0x11, 0x11) }], // 제어 기능 번호(회사 0x1111, 모델 0x1111). 공개 분석 문서(nicholasmullikin/nanlite, FS-300B) 기준
     set: (opt, v) => nan(0x20, 1, opt, Math.round(v)), mode: m => nan(0x20, 9, m, 0),
     ask: () => nan(1, 3, 1, 0), askPower: null, off: () => nan(0x20, 1, 1, 0),
