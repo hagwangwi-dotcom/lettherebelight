@@ -8,7 +8,7 @@
   const ic = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
   IC.x = '<path d="M6 6l12 12M18 6L6 18"/>'; IC.more = '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'; IC.prev = '<path d="M15 5l-7 7 7 7"/>';
   const PROPS = { person: '인물', camera: '카메라', table: '가구', window: '창문', door: '문' };
-  let E, hub, out = {}, view = 'lights', sel = new Set(), tab = null, ratio = false, active = null, dirty = false, saveT, toastT, shape = '', pick = null, last = 0, gelOn = false, okTake = false;
+  let E, hub, out = {}, view = 'lights', sel = new Set(), tab = null, ratio = false, active = null, dirty = false, saveT, toastT, shape = '', pick = null, last = 0, gelOn = false, okTake = false, many = false; // many: 여러 조명을 골라 관리하는 중
 
   const toast = m => { const t = $('#toast'); t.textContent = m; try { t.hidePopover(); } catch {} t.showPopover(); clearTimeout(toastT); toastT = setTimeout(() => t.hidePopover(), 3200); };
   const store = () => { clearTimeout(saveT); saveT = null; dirty = false; return BR.save(JSON.stringify({ ...E.save(), networks: hub ? hub.nets : null })).catch(() => toast('저장하지 못했습니다. 기기 저장 공간을 확인하세요.')); };
@@ -34,8 +34,8 @@
     ({ lights: drawLights, plot: drawPlot, scenes: drawScenes, log: drawLog, tools: drawTools })[view](); paint(); panel(); links();
   }
   function drawLights() {
-    const key = JSON.stringify([E.lights.map(l => [l.id, l.name]), E.p.groups, E.cur]); if (key === shape) return; shape = key;
-    $('#groups').innerHTML = E.lights.length ? `<button data-g="*">전체</button>` + E.p.groups.map(g => `<button data-g="${esc(g.id)}">${esc(g.name)}</button>`).join('') : '';
+    const key = JSON.stringify([E.lights.map(l => [l.id, l.name]), E.p.groups, E.cur, many]); if (key === shape) return; shape = key;
+    $('#groups').innerHTML = E.lights.length ? `<button data-g="*">전체</button>` + E.p.groups.map(g => `<button data-g="${esc(g.id)}">${esc(g.name)}</button>`).join('') + (many ? '' : '<button data-do="many">선택</button>') : '';
     $('#grid').innerHTML = E.lights.map(l => `<div class="tile" data-id="${esc(l.id)}"><button class="pick" aria-pressed="false"><b>${esc(l.name)}</b><span class="v"></span></button><button class="pw" aria-pressed="false" aria-label="${esc(l.name)} 전원"><u>${ic('power')}</u></button></div>`).join('');
     if (!E.lights.length) $('#grid').innerHTML = '<p class="empty" style="grid-column:1/-1">아직 등록된 조명이 없습니다.<br><button class="go" id="add">조명 추가</button></p>';
   }
@@ -45,7 +45,7 @@
       const st = hub.status(l), bad = STAT[st.s], on = v.on; t.classList.toggle('off', !on); t.classList.toggle('bad', !!bad); t.classList.toggle('lit', st.s === 'lit'); t.classList.toggle('cut', on && !o.on);
       t.style.cssText = `--c:${lamp(l, o)};--w:${o.on ? (.08 + Math.sqrt(o.int / 100) * .32).toFixed(3) : 0};--l:${o.on ? o.int : 0}%`; // 칸의 빛(--w)과 아래 밝기 막대(--l)
       const low = st.battery != null && st.battery <= 20, h = bad || (low ? `배터리 ${st.battery}%` : on ? '' + Math.round(v.int) : '꺼짐');
-      const b = t.children[0], n = b.children[1]; if (n.textContent !== h) n.textContent = h; n.classList.toggle('pc', on && !bad && !low); b.setAttribute('aria-pressed', sel.has(id)); t.children[1].setAttribute('aria-pressed', on);
+      const b = t.children[0], n = b.children[1]; if (n.textContent !== h) n.textContent = h; n.classList.toggle('pc', on && !bad && !low); b.setAttribute('aria-pressed', sel.has(id)); t.children[1].setAttribute('aria-pressed', on); t.children[1].setAttribute('aria-label', many ? l.name + (sel.has(id) ? ' 선택 해제' : ' 선택') : l.name + ' 전원');
     }
     if (view === 'plot') beams();
     for (const b of $$('#groups [data-g]')) { const g = ids(b.dataset.g); b.setAttribute('aria-pressed', g.length > 0 && g.length === sel.size && g.every(i => sel.has(i))); }
@@ -64,7 +64,34 @@
   const reach = async k => { try { await hub.choose(k); toast('연결했습니다.'); draw(); } catch (e) { if (e.name !== 'NotFoundError') toast(e.message); } };
   const ids = g => g === '*' ? E.lights.map(l => l.id) : (E.p.groups.find(x => x.id === g) || { ids: [] }).ids;
 
+  // 선택한 조명 관리: 켜고 끄기, 찾기, 그룹, 회로, 다시 설정, 삭제
+  function drawMany() {
+    const n = sel.size, box = $('#many'); box.innerHTML = `<div class="hd"><strong role="status">${n ? n + '대 선택' : '조명을 고르세요'}</strong><button data-m="all">${n && n === E.lights.length ? '모두 해제' : '모두 선택'}</button><button class="go" data-m="done">완료</button></div><div class="ops">${[['on', '켜기'], ['off', '끄기'], ['find', '깜빡이기'], ['solo', '이것만 켜기'], ['group', '그룹'], ['circ', '회로'], ['setup', '다시 설정'], ['del', '삭제']].map(([k, t]) => `<button data-m="${k}" ${k === 'del' ? 'class="danger"' : ''} ${n ? '' : 'disabled'}>${t}</button>`).join('')}</div>`;
+  }
+  const manyOn = v => { many = v; if (v && view !== 'lights') view = 'lights'; if (!v) sel.clear(); tab = null; draw(); };
+  const MANY = {
+    done: () => manyOn(false), all: () => { sel = new Set(sel.size === E.lights.length ? [] : E.lights.map(l => l.id)); paint(); panel(); },
+    on: () => run({ t: 'set', start: true, map: Object.fromEntries([...sel].map(i => [i, { on: true }])) }), off: () => run({ t: 'set', start: true, map: Object.fromEntries([...sel].map(i => [i, { on: false }])) }),
+    find: () => { for (const id of sel) run({ t: 'identify', id }, true); }, solo: () => run({ t: 'solo', ids: [...sel] }),
+    group: () => menu(`조명 ${sel.size}대`, [['새 그룹 만들기', DO.group], ...E.p.groups.flatMap(g => { const add = [...sel].filter(i => !g.ids.includes(i)), cut = g.ids.filter(i => sel.has(i)), left = g.ids.filter(i => !sel.has(i)); return [add.length && [`'${esc(g.name)}'에 넣기`, () => { run({ t: 'group.edit', id: g.id, ids: [...g.ids, ...add] }); toast(`${add.length}대를 '${g.name}'에 넣었습니다.`); }, add.length + '대'], cut.length && [`'${esc(g.name)}'에서 빼기`, () => { run(left.length ? { t: 'group.edit', id: g.id, ids: left } : { t: 'group.del', id: g.id }); toast(left.length ? `${cut.length}대를 '${g.name}'에서 뺐습니다.` : `남은 조명이 없어 '${g.name}' 그룹을 지웠습니다.`); }, left.length ? cut.length + '대' : '그룹도 지워짐']]; })]),
+    circ: () => menu('꽂은 회로', E.circuits.map(c => [esc(c.name), () => { for (const id of sel) run({ t: 'light.edit', id, circuit: c.id }, true); draw(); toast(`${sel.size}대를 '${c.name}'에 꽂은 것으로 바꿨습니다.`); }, picked().filter(l => l.circuit === c.id).length ? `이 중 ${picked().filter(l => l.circuit === c.id).length}대` : ''])),
+    setup: () => { const p = picked().filter(l => l.node); batch(p, '다시 설정', `<p>${p.length}대를 한 대씩 다시 설정합니다. 조명을 초기화하지 않아도 되고, 끝날 때까지 조작이 잠시 멈춥니다. 조명은 켜져 있고 가까이 있어야 합니다.</p>`, '설정 시작', (l, say) => hub.finish(l.id, say), false); },
+    del: () => { const p = picked(); batch(p, `조명 ${p.length}대 삭제`, '<p>블루투스 등록이 풀리고 그룹과 배치도에서도 빠집니다. <b>되돌릴 수 없고</b>, 다시 쓰려면 새로 등록해야 합니다.</p>', `${p.length}대 삭제`, async l => { if (!await hub.remove(l.id)) throw new Error('목록에서 지웠지만 조명이 응답하지 않았습니다. 본체에서 블루투스를 초기화하세요.'); }, true); }
+  };
+  // 여러 조명에 같은 작업을 한 대씩 하고, 안 된 조명만 모아 알려 줍니다.
+  function batch(p, title, note, label, work, danger) {
+    dialog(`<h2>${esc(title)}</h2>${note}<p>${p.map(l => esc(l.name)).join(', ')}</p><p id="q-step" role="status"></p><div class="act"><button data-x="run" class="${danger ? 'danger' : 'go'}">${esc(label)}</button><button data-close>취소</button></div>`);
+    const b = D.querySelector('[data-x=run]'); b.disabled = !p.length; b.onclick = async () => {
+      if (hub.pairing) return toast('다른 조명을 등록하는 중입니다. 끝난 뒤 다시 하세요.');
+      for (const x of D.querySelectorAll('button')) x.disabled = true; D.dataset.hold = 1; const s = D.querySelector('#q-step'), bad = [];
+      for (const [i, l] of p.entries()) { const at = `${i + 1}/${p.length} ${l.name}`; s.textContent = at + '…'; try { await work(l, m => { s.textContent = `${at}: ${m}…`; }); } catch (e) { bad.push([l.name, e.message]); } }
+      delete D.dataset.hold; later(); draw(); BR.haptic(bad.length ? 'medium' : 'success'); if (!E.lights.length) manyOn(false);
+      if (!bad.length) { D.close(); return toast(`${p.length}대를 마쳤습니다.`); }
+      dialog(`<h2>${p.length}대 중 ${bad.length}대를 확인하세요</h2>${bad.map(([n, m]) => `<p><b>${esc(n)}</b><br>${esc(m)}</p>`).join('')}<div class="act"><button data-close>닫기</button></div>`);
+    };
+  }
   function panel() {
+    document.body.classList.toggle('many', many); $('#many').hidden = !many; if (many) { drawMany(); $('#panel').hidden = true; $('#idle').hidden = innerWidth < 820; $('#idle').classList.add('dock'); fills(); return; }
     const p = picked(), wide = innerWidth >= 820, here = view === 'lights' || view === 'plot' || wide; $('#panel').hidden = !p.length || !here; $('#idle').hidden = (!!p.length && !wide) || !here || !E.lights.length; $('#idle').classList.toggle('dock', wide && !!p.length); $('#idle p').textContent = view === 'lights' || view === 'plot' ? '조절할 조명을 누르세요. 꾹 누르면 편집하거나 삭제할 수 있습니다' : '조명 화면에서 고르면 여기서 조절합니다'; const nx = E.p.scenes[E.p.at + 1]; $('#nx').hidden = !wide || view === 'scenes' || !nx; if (nx) $('#nx').innerHTML = `다음 씬<small>${esc(nx.name)}</small>`; fills(); if (!p.length) return;
     const w = p.filter(l => l.cct), c = p.filter(l => l.color), f = E.values[p[0].id]; $('#int').style.setProperty('--lc', lamp(p[0], f)); let t = tab || (f.fx ? 'fx' : f.mode); if (t === 'hsi' && !c.length) t = 'cct'; if (t === 'cct' && !w.length) t = 'fx';
     $('#who strong').textContent = p.length === 1 ? p[0].name : `${p[0].name} 외 ${p.length - 1}대`;
@@ -171,7 +198,7 @@
   // 조명 칸을 꾹 누르면 나오는 메뉴. 고른 조명과 관계없이 누른 조명 한 대에만 적용합니다.
   function lightMenu(id) {
     const l = E.light(id); if (!l) return; const st = STAT[hub.status(l).s];
-    menu(l.name, [['조명 편집', () => editLight(id)], ['깜빡여서 찾기', () => run({ t: 'identify', id })], ['이 조명만 켜 보기', () => run({ t: 'solo', ids: [id] })], l.node && [l.node.ready ? '설정 다시 하기' : '설정 마저 하기', () => editLight(id, true), st || '']]);
+    menu(l.name, [['조명 편집', () => editLight(id)], ['여러 대 선택', () => { sel = new Set([id]); manyOn(true); }], ['깜빡여서 찾기', () => run({ t: 'identify', id })], ['이 조명만 켜 보기', () => run({ t: 'solo', ids: [id] })], l.node && [l.node.ready ? '설정 다시 하기' : '설정 마저 하기', () => editLight(id, true), st || '']]);
     D.querySelector('.act').insertAdjacentHTML('afterbegin', '<button data-x="del" class="danger">조명 삭제</button>'); D.querySelector('.act').insertAdjacentHTML('beforebegin', '<p>삭제하면 조명의 블루투스 등록이 풀리고 그룹과 배치도에서도 빠집니다.</p>'); drop(D.querySelector('[data-x=del]'), l);
   }
   const drop = (b, l) => sure(b, async () => {
@@ -290,7 +317,7 @@
     $('#master').oninput = e => { active = 'master'; $('#master-o').value = e.target.value + '%'; run({ t: 'master', v: e.target.value }, true); paint(); fills(); }; $('#master').onchange = () => { active = null; draw(); };
   }
   const DO = {
-    relight: () => run({ t: 'blackout', v: false }), full: () => run({ t: 'master', v: 100 }), renew, later: () => { skipped = news.next; draw(); toast('더보기의 버전에서 언제든 새로고침할 수 있습니다.'); }, unsolo: () => run({ t: 'solo' }), group: () => sel.size ? form('그룹 만들기', field('q-name', '이름', '그룹 ' + (E.p.groups.length + 1)) + `<p>${picked().map(l => esc(l.name)).join(', ')}</p>`, () => run({ t: 'group.save', name: $('#q-name').value, ids: [...sel] })) : toast('그룹에 넣을 조명을 먼저 선택하세요.'),
+    many: () => manyOn(true), relight: () => run({ t: 'blackout', v: false }), full: () => run({ t: 'master', v: 100 }), renew, later: () => { skipped = news.next; draw(); toast('더보기의 버전에서 언제든 새로고침할 수 있습니다.'); }, unsolo: () => run({ t: 'solo' }), group: () => sel.size ? form('그룹 만들기', field('q-name', '이름', '그룹 ' + (E.p.groups.length + 1)) + `<p>${picked().map(l => esc(l.name)).join(', ')}</p>`, () => run({ t: 'group.save', name: $('#q-name').value, ids: [...sel] })) : toast('그룹에 넣을 조명을 먼저 선택하세요.'),
     keep: () => { const l = picked().find(x => tab === 'hsi' || E.values[x.id].mode === 'hsi' ? x.color : x.cct); if (l && run({ t: 'color.save', id: l.id }, true)) { panel(); toast('내 색에 저장했습니다. 길게 누르면 지울 수 있습니다.'); } }, photo,
     place: () => { const u = E.lights.filter(l => !E.p.plot.pos[l.id]); u.forEach((l, i) => run({ t: 'plot.light', id: l.id, x: .12 + .19 * (i % 5), y: .12 + .14 * Math.floor(i / 5), r: 90 }, true)); draw(); },
     scene: () => form('씬 저장', field('q-name', '이름', '씬 ' + (E.p.scenes.length + 1)) + fadeSel(0), () => run({ t: 'scene.save', name: $('#q-name').value, fade: $('#q-fade').value })),
@@ -298,16 +325,16 @@
     speed: () => { const o = ['safe', 'normal', 'fast']; run({ t: 'settings', v: { speed: o[(o.indexOf(E.settings.speed) + 1) % 3] } }); }, manage, projects, backup, help, version, power, shortcuts, ab, prefs, discover, lock: () => lock(),
     okt: () => { okTake = !okTake; drawLog(); }, rec: () => { const s = { ...E.p.slate }; if (run({ t: 'take.save', ok: okTake })) { okTake = false; drawLog(); BR.haptic('success'); toast(`S${s.scene} · C${s.cut} · T${s.take} 기록했습니다.`); } }
   };
-  function go(v) { if (innerWidth < 820 && view !== v) $('#panel').classList.toggle('mini', v === 'plot' || innerHeight < 700); view = v; draw(); $('#v-' + view).scrollTop = 0; }
+  function go(v) { if (many && v !== 'lights') { many = false; sel.clear(); } if (innerWidth < 820 && view !== v) $('#panel').classList.toggle('mini', v === 'plot' || innerHeight < 700); view = v; draw(); $('#v-' + view).scrollTop = 0; }
   function clicks() {
     let hold, held = false; let from = null; const HOLD = '#groups [data-g],[data-pal],.tile';
-    document.addEventListener('pointerdown', e => { const b = e.target.closest(HOLD); held = false; clearTimeout(hold); if (!b || b.dataset.g === '*') return; from = e; hold = setTimeout(() => { held = true; BR.haptic('medium'); if (b.dataset.pal) { run({ t: 'color.del', id: b.dataset.pal }, true); panel(); toast('저장한 색을 지웠습니다.'); } else if (b.dataset.id) lightMenu(b.dataset.id); else editGroup(b.dataset.g); }, 550); });
+    document.addEventListener('pointerdown', e => { const b = e.target.closest(HOLD); held = false; clearTimeout(hold); if (!b || b.dataset.g === '*' || many) return; from = e; hold = setTimeout(() => { held = true; BR.haptic('medium'); if (b.dataset.pal) { run({ t: 'color.del', id: b.dataset.pal }, true); panel(); toast('저장한 색을 지웠습니다.'); } else if (b.dataset.id) lightMenu(b.dataset.id); else editGroup(b.dataset.g); }, 550); });
     document.addEventListener('pointermove', e => { if (from && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) > 12) clearTimeout(hold); });
     for (const v of ['pointerup', 'pointercancel', 'scroll']) document.addEventListener(v, () => clearTimeout(hold), true); document.addEventListener('contextmenu', e => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
     document.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b || D.contains(b)) return; if (held) { held = false; return; } const d = b.dataset, t = b.closest('.tile');
-      if (t) { const id = t.dataset.id; BR.haptic(); if (b.classList.contains('pw') && hub.status(E.light(id)).s === 'lit') { hub.enforce(id); paint(); links(); } else if (b.classList.contains('pw')) run({ t: 'set', start: true, map: { [id]: { on: !E.values[id].on } } }); else { sel.has(id) ? sel.delete(id) : sel.add(id); tab = null; paint(); panel(); if (sel.has(id) && innerWidth < 820) requestAnimationFrame(() => t.scrollIntoView({ block: 'nearest' })); } }
-      else if (d.v) go(d.v); else if (d.do) DO[d.do]();
+      if (t) { const id = t.dataset.id; BR.haptic(); if (!many && b.classList.contains('pw') && hub.status(E.light(id)).s === 'lit') { hub.enforce(id); paint(); links(); } else if (!many && b.classList.contains('pw')) run({ t: 'set', start: true, map: { [id]: { on: !E.values[id].on } } }); else { sel.has(id) ? sel.delete(id) : sel.add(id); tab = null; paint(); panel(); if (sel.has(id) && innerWidth < 820) requestAnimationFrame(() => t.scrollIntoView({ block: 'nearest' })); } }
+      else if (d.m) MANY[d.m](); else if (d.v) go(d.v); else if (d.do) DO[d.do]();
       else if (d.g) { sel = new Set(b.getAttribute('aria-pressed') === 'true' ? [] : ids(d.g)); tab = null; paint(); panel(); }
       else if (d.tab) { tab = d.tab; if (tab !== 'fx') apply(l => (tab === 'hsi' ? l.color : l.cct) ? { mode: tab, fx: null } : {}, true); else panel(); }
       else if (d.num) { const el = $('#' + d.num); form({ int: '밝기 (%)', cct: '색온도 (K)', gm: '그린(+) / 마젠타(−)', hue: '색상 (0~360°)', sat: '채도 (%)', speed: '효과 속도' }[d.num], `<div class="step"><button type="button" data-s="-1" aria-label="내리기">−</button><input id="q-num" type="text" inputmode="${d.num === 'gm' ? 'text' : 'decimal'}" aria-label="값" value="${esc(+el.value)}"><button type="button" data-s="1" aria-label="올리기">+</button></div>`, () => { const v = parseFloat($('#q-num').value.replace(',', '.')); if (!Number.isFinite(v)) { toast('숫자를 입력하세요.'); return false; } change(d.num, Math.min(+el.max, Math.max(+el.min, v)), true, ints()); }); $('#q-num').select(); const st = { cct: 100, gm: 10, speed: 5 }[d.num] || 1; for (const x of D.querySelectorAll('[data-s]')) x.onclick = () => { const v = Math.min(+el.max, Math.max(+el.min, (parseFloat($('#q-num').value) || 0) + st * x.dataset.s)); $('#q-num').value = v; change(d.num, v, true, ints()); }; }
@@ -328,7 +355,7 @@
       else if (cmd || e.altKey) hit = false;
       else if (k === ' ' || k === 'ArrowRight') { if (!e.repeat) { tab = null; run({ t: 'cue', by: 1 }); } } else if (k === 'ArrowLeft') { if (!e.repeat) { tab = null; run({ t: 'cue', by: -1 }); } }
       else if ((k === 'ArrowUp' || k === 'ArrowDown') && sel.size) { const b = ints(), top = ratio && sel.size > 1 ? Math.max(...Object.values(b)) : Object.values(b).reduce((a, x) => a + x, 0) / sel.size; change('int', Math.min(100, Math.max(0, Math.round(top) + (k === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1))), !e.repeat, b); }
-      else if (e.code === 'KeyB') { if (!e.repeat) run({ t: 'blackout', v: !E.blackout }); } else if (k === 'Escape') { sel.clear(); tab = null; draw(); }
+      else if (e.code === 'KeyB') { if (!e.repeat) run({ t: 'blackout', v: !E.blackout }); } else if (k === 'Escape') { many = false; sel.clear(); tab = null; draw(); }
       else if (/^[1-9]$/.test(k) && E.p.scenes[k - 1]) { if (!e.repeat) { tab = null; run({ t: 'scene.go', id: E.p.scenes[k - 1].id }); } } else hit = false;
       if (hit) { e.preventDefault(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); }
     });
