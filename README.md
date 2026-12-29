@@ -69,6 +69,6 @@ Swift Playgrounds는 아이폰에서 쓸 수 없습니다. 둘 중 하나가 필
 
 ## 참고한 공개 자료
 
-화면은 awesome-design-md(MIT)의 Apple 분석 문서에 있는 원칙(물러난 화면 요소, 낮은 밀도, 큰 제목, 알약형 버튼)을 참고했습니다. Apple이 만들거나 인증한 앱이 아닙니다.
+화면은 awesome-design-md(MIT)의 Apple 분석 문서에 있는 원칙(물러난 화면 요소, 큰 숫자, 어두운 바탕)을 참고했습니다. Apple이 만들거나 인증한 앱이 아닙니다.
 
 명령 형식은 amaran-mcp·amaran-hacs(MIT), nanlite-reverse-engineering(MIT), nanparty의 문서를 참고해 새로 작성했습니다.

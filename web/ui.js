@@ -36,22 +36,22 @@
   function drawLights() {
     const key = JSON.stringify([E.lights.map(l => [l.id, l.name]), E.p.groups, E.cur]); if (key === shape) return; shape = key;
     $('#groups').innerHTML = E.lights.length ? `<button data-g="*">전체</button>` + E.p.groups.map(g => `<button data-g="${esc(g.id)}">${esc(g.name)}</button>`).join('') : '';
-    $('#grid').innerHTML = E.lights.map(l => `<div class="tile" data-id="${esc(l.id)}"><button class="pick" aria-pressed="false"><b>${esc(l.name)}</b><span class="v"></span></button><button class="pw" aria-pressed="false" aria-label="${esc(l.name)} 전원"><u></u></button></div>`).join('');
+    $('#grid').innerHTML = E.lights.map(l => `<div class="tile" data-id="${esc(l.id)}"><button class="pick" aria-pressed="false"><b>${esc(l.name)}</b><span class="v"></span></button><button class="pw" aria-pressed="false" aria-label="${esc(l.name)} 전원"><u>${ic('power')}</u></button></div>`).join('');
     if (!E.lights.length) $('#grid').innerHTML = '<p class="empty" style="grid-column:1/-1">아직 등록된 조명이 없습니다.<br><button class="go" id="add">조명 추가</button></p>';
   }
   function paint() {
     if (view === 'lights') for (const t of $$('.tile')) {
       const id = t.dataset.id, l = E.light(id), v = E.values[id], o = out[id] && out[id].show; if (!l || !o) continue;
       const st = hub.status(l), bad = STAT[st.s], on = v.on; t.classList.toggle('off', !on); t.classList.toggle('bad', !!bad); t.classList.toggle('lit', st.s === 'lit'); t.classList.toggle('cut', on && !o.on);
-      t.lastChild.style.cssText = `--c:${lamp(l, o)};--o:${o.on ? .62 + Math.sqrt(o.int / 100) * .38 : 0};--gl:${o.on ? Math.round(4 + o.int * .3) : 0}px`;
-      const h = bad || (st.battery != null && st.battery <= 20 ? `배터리 ${st.battery}%` : on ? Math.round(v.int) + '%' : '꺼짐');
-      const b = t.children[0], n = b.children[1]; if (n.textContent !== h) n.textContent = h; b.setAttribute('aria-pressed', sel.has(id)); t.children[1].setAttribute('aria-pressed', on);
+      t.style.cssText = `--c:${lamp(l, o)};--w:${o.on ? (.08 + Math.sqrt(o.int / 100) * .32).toFixed(3) : 0};--l:${o.on ? o.int : 0}%`; // 칸의 빛(--w)과 아래 밝기 막대(--l)
+      const low = st.battery != null && st.battery <= 20, h = bad || (low ? `배터리 ${st.battery}%` : on ? '' + Math.round(v.int) : '꺼짐');
+      const b = t.children[0], n = b.children[1]; if (n.textContent !== h) n.textContent = h; n.classList.toggle('pc', on && !bad && !low); b.setAttribute('aria-pressed', sel.has(id)); t.children[1].setAttribute('aria-pressed', on);
     }
     if (view === 'plot') beams();
     for (const b of $$('#groups [data-g]')) { const g = ids(b.dataset.g); b.setAttribute('aria-pressed', g.length > 0 && g.length === sel.size && g.every(i => sel.has(i))); }
   }
   // 슬라이더의 채워진 길이. 손잡이 폭을 빼고 계산합니다.
-  function fills() { for (const e of $$('.fill')) { const k = (e.value - e.min) / (e.max - e.min); e.style.setProperty('--f', `calc(15px + (100% - 30px) * ${k})`); } }
+  function fills() { for (const e of $$('.fill')) { const k = (e.value - e.min) / (e.max - e.min); e.style.setProperty('--f', k <= 0 ? '0%' : k >= 1 ? '100%' : `calc(15px + (100% - 30px) * ${k})`); } }
   function links() {
     const b = $('#link'); let bad = false, m = '';
     if (!BR.real) m = '미리보기';
@@ -66,7 +66,7 @@
 
   function panel() {
     const p = picked(), wide = innerWidth >= 820, here = view === 'lights' || view === 'plot' || wide; $('#panel').hidden = !p.length || !here; $('#idle').hidden = (!!p.length && !wide) || !here || !E.lights.length; $('#idle').classList.toggle('dock', wide && !!p.length); $('#idle p').textContent = view === 'lights' || view === 'plot' ? '조절할 조명을 누르세요' : '조명 화면에서 고르면 여기서 조절합니다'; const nx = E.p.scenes[E.p.at + 1]; $('#nx').hidden = !wide || view === 'scenes' || !nx; if (nx) $('#nx').innerHTML = `다음 씬<small>${esc(nx.name)}</small>`; fills(); if (!p.length) return;
-    const w = p.filter(l => l.cct), c = p.filter(l => l.color), f = E.values[p[0].id]; let t = tab || (f.fx ? 'fx' : f.mode); if (t === 'hsi' && !c.length) t = 'cct'; if (t === 'cct' && !w.length) t = 'fx';
+    const w = p.filter(l => l.cct), c = p.filter(l => l.color), f = E.values[p[0].id]; $('#int').style.setProperty('--lc', lamp(p[0], f)); let t = tab || (f.fx ? 'fx' : f.mode); if (t === 'hsi' && !c.length) t = 'cct'; if (t === 'cct' && !w.length) t = 'fx';
     $('#who strong').textContent = p.length === 1 ? p[0].name : `${p[0].name} 외 ${p.length - 1}대`;
     for (const b of $$('#tabs button')) { b.setAttribute('aria-pressed', b.dataset.tab === t); b.disabled = b.dataset.tab === 'cct' ? !w.length : b.dataset.tab === 'hsi' ? !c.length : false; }
     for (const k of ['cct', 'hsi', 'fx']) $('#p-' + k).hidden = k !== t;
@@ -98,7 +98,7 @@
       const q = E.p.plot.pos[l.id], o = out[l.id] && out[l.id].show; if (!q || !o || !o.on) continue; const x = q.x * W, y = q.y * H, R = Math.min(W, H) * (.35 + .5 * Math.sqrt(o.int / 100)), a = q.r * Math.PI / 180, w = /pt|f21|b7/.test(l.model) ? 1.2 : .42, f = g.createRadialGradient(x, y, 0, x, y, R);
       g.globalAlpha = .12 + .5 * o.int / 100; f.addColorStop(0, lamp(l, o)); f.addColorStop(1, 'transparent'); g.fillStyle = f; g.beginPath(); g.moveTo(x, y); g.arc(x, y, R, a - w, a + w); g.fill();
     }
-    g.globalAlpha = 1; for (const p of $$('#pins .pin')) { const id = p.dataset.pin, l = E.light(id); p.setAttribute('aria-pressed', sel.has(id) || pick === id); if (l && out[id]) { const o = out[id].show; p.firstChild.style.setProperty('--c', o.on ? lamp(l, o) : '#2c2c2e'); } } handle();
+    g.globalAlpha = 1; for (const p of $$('#pins .pin')) { const id = p.dataset.pin, l = E.light(id); p.setAttribute('aria-pressed', sel.has(id) || pick === id); if (l && out[id]) { const o = out[id].show; p.firstChild.style.setProperty('--c', o.on ? lamp(l, o) : '#292b2f'); } } handle();
   }
   function plotEvents() {
     const st = $('#stage'); let d = null; const at = e => { const b = st.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height, b]; };
@@ -120,7 +120,7 @@
   function drawScenes() {
     const S = E.p.scenes, nx = S[E.p.at + 1];
     $('#v-scenes').innerHTML = 
-      (S.map((s, i) => `<div class="cue ${i === E.p.at ? 'at' : ''}"><button class="play" data-scene="${esc(s.id)}"><span><b>${esc(s.name)}</b><small>${s.fade ? s.fade + '초' : ''}</small></span><span class="mix">${E.lights.filter(l => s.values[l.id] && s.values[l.id].on).map(l => { const v = s.values[l.id]; return `<i style="flex:${Math.max(6, v.int)};--c:${lamp(l, v)};--o:${.35 + v.int / 154}"></i>`; }).join('')}</span></button><button class="dots" data-sedit="${esc(s.id)}" aria-label="${esc(s.name)} 편집">${ic('dots')}</button></div>`).join('') || '<p class="empty">조명을 맞춘 뒤 저장하면 씬이 됩니다.<br>촬영 순서대로 쌓아 두고 다음 버튼으로 넘기세요.</p>') +
+      (S.map((s, i) => `<div class="cue ${i === E.p.at ? 'at' : ''}"><button class="play" data-scene="${esc(s.id)}"><em class="n">${i + 1}</em><span><b>${esc(s.name)}</b><small>${s.fade ? s.fade + '초 전환' : '즉시'}</small></span><span class="mix">${E.lights.filter(l => s.values[l.id] && s.values[l.id].on).map(l => { const v = s.values[l.id]; return `<i style="--l:${v.int}%;--c:${lamp(l, v)}"></i>`; }).join('')}</span></button><button class="dots" data-sedit="${esc(s.id)}" aria-label="${esc(s.name)} 편집">${ic('dots')}</button></div>`).join('') || '<p class="empty">조명을 맞춘 뒤 저장하면 씬이 됩니다.<br>촬영 순서대로 쌓아 두고 다음 버튼으로 넘기세요.</p>') +
       `<button class="save" data-do="scene">+ 지금 조명을 씬으로 저장</button>` + (S.length ? `<div class="gobar"><button data-cue="-1" ${E.p.at > 0 ? '' : 'disabled'} aria-label="이전 씬">${ic('prev')}</button><button class="go" data-cue="1" ${nx ? '' : 'disabled'}>${nx ? `다음 <small>${esc(nx.name)}</small>` : '마지막 씬'}</button></div>` : '');
   }
 
@@ -147,9 +147,9 @@
   }
   function drawTools() {
     const over = E.power().filter(c => c.level === 'over').length, warn = E.power().filter(c => c.level === 'warn').length, row = (k, n, v) => `<button data-do="${k}"><span>${n}</span><small>${v || ''}</small></button>`;
-    $('#v-tools').innerHTML = `<div class="list">${row('discover', '조명 추가')}${row('manage', '조명 관리', E.lights.length + '대')}${row('power', '전력', over ? '<b class="danger">용량 초과</b>' : warn ? '<b class="warn">주의</b>' : '여유')}</div>
-      <div class="list">${row('projects', '프로젝트', esc(E.p.name))}${row('ab', 'A/B 비교')}${E.p.takes.length ? row('report', '기록 내보내기') : ''}${row('backup', '백업과 기기 옮기기')}</div>
-      <div class="list">${row('lock', '화면 잠금')}${row('night', '암부 화면', E.settings.night ? '켜짐' : '꺼짐')}${row('prefs', '고급 설정')}${innerWidth >= 820 ? row('shortcuts', '키보드 단축키') : ''}${row('help', '처음 연결하는 방법')}${row('version', '버전', news && news.state === 'ready' ? '<b>새 버전 있음</b>' : esc(BUILD))}</div>`;
+    $('#v-tools').innerHTML = `<h3>조명</h3><div class="list">${row('discover', '조명 추가')}${row('manage', '조명 관리', E.lights.length + '대')}${row('power', '전력', over ? '<b class="danger">용량 초과</b>' : warn ? '<b class="warn">주의</b>' : '여유')}</div>
+      <h3>촬영</h3><div class="list">${row('projects', '프로젝트', esc(E.p.name))}${row('ab', 'A/B 비교')}${E.p.takes.length ? row('report', '기록 내보내기') : ''}${row('backup', '백업과 기기 옮기기')}</div>
+      <h3>앱</h3><div class="list">${row('lock', '화면 잠금')}${row('night', '암부 화면', E.settings.night ? '켜짐' : '꺼짐')}${row('prefs', '고급 설정')}${innerWidth >= 820 ? row('shortcuts', '키보드 단축키') : ''}${row('help', '처음 연결하는 방법')}${row('version', '버전', news && news.state === 'ready' ? '<b>새 버전 있음</b>' : esc(BUILD))}</div>`;
   }
   function power() {
     dialog(`<h2>전력</h2>` + E.power().map(c => `<div class="circ ${c.level}"><h3><span>${esc(c.name)}</span><button data-c="${esc(c.id)}">편집</button></h3><div class="m"><i style="width:${Math.min(100, c.max / c.cap * 100)}%"></i><em></em></div><p>${c.level === 'over' ? `차단기 용량을 ${kw(c.max - c.cap)} 넘습니다. 조명을 다른 회로로 옮기세요.` : c.level === 'warn' ? '80%를 넘었습니다. 오래 켜 두면 차단기가 내려갈 수 있습니다.' : `80%까지 ${kw(c.safe - c.max)} 여유`}</p><small>최대 ${kw(c.max)} / ${kw(c.cap)} · 조명 ${c.lights.length}대</small></div>`).join('') + `<p>모든 조명을 최대로 켰을 때 기준입니다. 조명의 회로는 조명 관리에서 바꿉니다.</p><div class="act"><button data-x="new">회로 추가</button><button data-close>닫기</button></div>`);
