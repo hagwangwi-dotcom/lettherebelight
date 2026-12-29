@@ -42,6 +42,7 @@
     effectOff: () => pack(f(0x87, 72) | f(15, 64)),
     ask: () => pack(f(0x0e, 72)), askPower: () => pack(f(0x0a, 72)),
     off: () => sidus.power(false),
+    trial: () => [['켜기', sidus.power(true)], ['밝기 60%', sidus.cct(600, 5600, 0)], ['밝기 10%', sidus.cct(100, 5600, 0)]], // 점검용
     // 원하는 값(o)에 맞추려면 다음에 무엇을 보내야 하는지. sh: 마지막으로 보낸 값
     plan(l, o, sh) {
       if (!o.on) return sh.on === false ? null : { set: { on: false, pre: 0 }, msg: sidus.power(false), urgent: true };
@@ -81,6 +82,7 @@
     models: [{ element: 0, model: Uint8Array.of(0x11, 0x11, 0x11, 0x11) }], // 제어 기능 번호(회사 0x1111, 모델 0x1111). 공개 분석 문서(nicholasmullikin/nanlite, FS-300B) 기준
     set: (opt, v) => nan(0x20, 1, opt, Math.round(v)), mode: m => nan(0x20, 9, m, 0),
     ask: () => nan(1, 3, 1, 0), askPower: null, off: () => nan(0x20, 1, 1, 0),
+    trial: () => [['색온도 모드', nanlite.mode(2)], ['밝기 값 60', nanlite.set(1, 60)], ['밝기 값 600', nanlite.set(1, 600)], ['색온도 3200K', nanlite.set(3, 3200)], ['밝기 값 10', nanlite.set(1, 10)]], // 점검용. 밝기 단위(0~100 또는 0~1000)를 가려냅니다
     scale: l => l.dim100 ? 1 : 10, // 밝기 단위가 0~100인 기종이면 조명 설정에서 바꿉니다.
     plan(l, o, sh) {
       const i = o.on ? Math.round(o.int * nanlite.scale(l)) : 0, bright = () => ({ set: { int: i }, msg: nanlite.set(1, i), urgent: i === 0 });

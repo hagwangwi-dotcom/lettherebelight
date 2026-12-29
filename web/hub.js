@@ -51,15 +51,15 @@
       if (r.beacon && this.codec.listed && this.mesh.txIv !== iv) this.allow().catch(() => {}); // 네트워크 번호가 바뀌면 앞서 보낸 허용 목록은 무시됐을 수 있습니다
       if (r.reply) this.raw(r.reply).catch(() => {});
       for (const w of [...this.waiters]) if (w.test(r)) { this.waiters.splice(this.waiters.indexOf(w), 1); w.ok(r); }
-      if (r.msg && !r.other) { this.log.push((r.dev ? '설정 ' : r.dst === REPLY ? '답(1) ' : '답 ') + r.src.toString(16) + ' ' + H(r.msg)); if (this.log.length > 60) this.log.shift(); }
+      if (r.msg && !r.other) this.note(r.dev ? '설정' : r.dst === REPLY ? '답(1)' : '답', r.src, r.msg);
       if (!r.msg || r.dev) return;
-      // 0x0001로 오는 답은 형식이 실제 조명에서 확인되지 않았습니다. 켜짐 표시를 잘못 읽으면 조작이 막히므로 점검용으로만 남깁니다.
-      if (r.dst === REPLY) return;
       // 다른 사람이 방금 이 조명을 조작함: 확인 안 된 우리 명령을 다시 보내 다투지 않고, 조명에 물어 결과를 따릅니다.
       if (r.other) { if (this.codec.isSet(r.msg)) for (const l of this.lights) if (r.dst === l.node.addr || r.dst === ALL) { const s = this.shadow(l); s.settle = s.nag = 0; s.redo = null; s.ok = true; s.yield = this.hub.now(); this.healthOf(l).asked = 0; this.pollAt = Math.max(this.pollAt, this.hub.now() + 150); } return; }
       const l = this.lights.find(x => x.node.addr === r.src); if (!l) return;
-      const d = this.codec.decode(r.msg, l), h = this.healthOf(l); h.seen = this.hub.now(); h.miss = 0; h.ever = true; if (h.off) { h.off = false; this.hub.changed(); }
-      if (!d) return;
+      let d = this.codec.decode(r.msg, l); const h = this.healthOf(l); h.seen = this.hub.now(); h.miss = 0; h.ever = true; if (h.off) { h.off = false; this.hub.changed(); }
+      // 0x0001로 온 답의 "켜짐"은 실제 B7c에서 맞게 읽혔지만, "꺼짐"은 확인된 적이 없습니다. 잘못 믿으면 조작이 막히므로 모르는 답으로 봅니다.
+      if (d && d.mode && !d.on && r.dst === REPLY) d = { other: 0 };
+      if (!d || this.testing) return;
       if (d.battery) { h.battery = d.battery; this.hub.changed(); }
       const s = this.shadow(l), want = this.hub.engine.frame(this.hub.now())[l.id]; // 방금 누른 조작까지 포함한 최신 값과 비교
       if (!d.mode) { if (d.other === 7 && !want.fx && !s.settle && !s.redo && s.tries++ < 4) this.again(s, true); else if (!d.battery) s.ok = true; return; }
@@ -92,6 +92,18 @@
       throw err;
     }
 
+    note(what, addr, msg) { this.log.push(`${what} ${addr.toString(16)} ${H(msg)}`); if (this.log.length > 150) this.log.shift(); }
+    // 엔진을 거치지 않고 밝기를 직접 바꿔 봅니다. 앱의 상태 때문인지, 조명이 명령을 무시하는지 가려냅니다.
+    async trial(l, say) {
+      const a = l.node.addr, out = [], T = this.hub.fast ? 60 : 1300; this.testing = true;
+      const go = async (name, msg, dst, src) => { const seen = [], old = this.note; this.note = (w, x, m) => { if (x === a && w !== '보냄') seen.push(H(m)); old.call(this, w, x, m); }; try { say(name); if (msg) { await this.raw(this.mesh.access(dst || a, msg, null, src).pdus[0]); await wait(T); } await this.raw(this.mesh.access(a, this.codec.ask(), null, src).pdus[0]); await wait(T); } finally { delete this.note; } out.push(`${name}: ${[...new Set(seen)].join(' , ') || '답 없음'}`); };
+      try {
+        await go('처음'); for (const [name, msg] of this.codec.trial(l)) await go(name, msg);
+        if (this.brand === 'sidus') { const m = this.codec.trial(l); await go('보낸이 1 · ' + m[1][0], m[1][1], a, REPLY); await go('전체에게 · ' + m[2][0], m[2][1], ALL); }
+      } finally { this.testing = false; }
+      return out;
+    }
+
     // 설정 명령에 답하지 않는 조명이 실제로는 제어 명령을 알아듣는지, 상태를 물어 확인합니다.
     async probe(addr) {
       for (let t = 0; t < 3; t++) {
@@ -102,7 +114,7 @@
     }
 
     async step(out) {
-      const now = this.hub.now(), e = this.hub.engine, sp = SPEED[e.settings.speed] || SPEED.normal; if (this.busy || this.state !== 'ready') return;
+      const now = this.hub.now(), e = this.hub.engine, sp = SPEED[e.settings.speed] || SPEED.normal; if (this.busy || this.testing || this.state !== 'ready') return;
       // 연결된 것처럼 보이지만 실제로는 끊겼거나, 평소 응답하던 조명들이 모두 15초 넘게 조용하면 다시 연결합니다.
       if (!this.id || (now - this.heard > 15000 && this.lights.some(l => this.healthOf(l).ever))) { await this.close(); this.lost(); return; }
       const cut = e.blackout; if (cut && !this.wasCut) this.wide = [0, 0, 500, 1500].map(x => now + x); if (!cut) this.wide = null; this.wasCut = cut;
@@ -132,7 +144,7 @@
       }
       if (!job) return;
       this.busy = true; this.next = Math.max(this.next, now - 12) + sp.gap;
-      try { await this.raw(this.mesh.access(job.addr, job.msg).pdus[0]); job.done(); this.hub.count++; } catch { /* 연결이 끊기면 lost()가 처리하고 다시 연결된 뒤 이어서 보냅니다 */ } finally { this.busy = false; }
+      try { await this.raw(this.mesh.access(job.addr, job.msg).pdus[0]); job.done(); this.hub.count++; if (this.codec.isSet(job.msg)) this.note('보냄', job.addr, job.msg); } catch { /* 연결이 끊기면 lost()가 처리하고 다시 연결된 뒤 이어서 보냅니다 */ } finally { this.busy = false; }
     }
   }
 
@@ -259,7 +271,11 @@
     async report(lid) {
       const l = this.engine.light(lid), link = this.links[l.brand]; if (!l.node) return '등록되지 않은 조명입니다.';
       let heard = null; if (link.state === 'ready' && !this.pairing) { heard = await link.probe(l.node.addr).catch(() => false); }
-      return [`${MODELS[l.model].maker} ${MODELS[l.model].name}`, `연결 ${link.state} · 설정 ${l.node.ready ? '끝남' : '덜 됨'} · 기능 묶음 ${l.node.elements}개 · 번호 ${l.node.addr.toString(16)}`, `상태 질문에 답 ${heard == null ? '확인 못 함' : heard ? '있음' : '없음'}`, ...link.log.filter(x => x.split(' ')[1] === l.node.addr.toString(16)).slice(-40)].join('\n');
+      return [`${MODELS[l.model].maker} ${MODELS[l.model].name}`, `연결 ${link.state} · 설정 ${l.node.ready ? '끝남' : '덜 됨'} · 기능 묶음 ${l.node.elements}개 · 번호 ${l.node.addr.toString(16)}`, `상태 질문에 답 ${heard == null ? '확인 못 함' : heard ? '있음' : '없음'}`, `앱 상태: 소등 ${this.engine.blackout ? '켜짐' : '꺼짐'} · 전체 ${this.engine.master}% · 일부만 켜기 ${this.engine.solo ? '켜짐' : '꺼짐'}`, `화면 값 ${JSON.stringify(this.engine.values[lid])}`, `보낼 값 ${JSON.stringify(this.engine.frame(this.now())[lid])}`, ...link.log.filter(x => [l.node.addr.toString(16), 'ffff'].includes(x.split(' ')[1])).reduce((o, x) => { const p = o[o.length - 1]; if (p && p[0] === x) p[1]++; else o.push([x, 1]); return o; }, []).slice(-40).map(([x, n]) => n > 1 ? `${x} ×${n}` : x)].join('\n');
+    }
+    async trial(lid, say) {
+      const l = this.engine.light(lid), link = this.links[l.brand]; if (link.state !== 'ready' || this.pairing || link.testing) throw new Error('조명이 연결된 뒤 다시 해보세요.');
+      try { return await link.trial(l, say); } finally { for (const x of link.lights) this.enforce(x.id); }
     }
     // 소등 중에 본체에서 켜진 조명을 다시 끕니다.
     enforce(id) { const l = this.engine.light(id), link = l && l.node && this.links[l.brand]; if (link) { Object.assign(link.shadow(l), { on: null, pre: 0, int: null, look: '', ok: false, tries: 0 }); link.healthOf(l).lit = false; this.changed(); } }

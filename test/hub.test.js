@@ -39,6 +39,12 @@ const settle = async (e, w, ms) => { const t = Date.now(); while (Date.now() - t
     e.do({ t: 'set', map: { [l.id]: { on: true, int: 50 } } }, Date.now()); await wait(2500); for (const v of [60, 70, 80]) { e.do({ t: 'set', map: { [l.id]: { int: v } } }, Date.now()); await wait(700); if (s.int !== v || !e.values[l.id].on) bad.push([v, s.int, e.values[l.id].on]); }
     ok('답을 믿을 수 없는 조명도 조작이 계속 통함', !bad.length, bad); const t = await hub.report(l.id), n = hub.nets.sidus; ok('점검 정보에 답은 있고 키는 없음', /답\(1\)/.test(t) && /답 있음/.test(t) && ![n.netKey, n.appKey, l.node.key].some(k => t.includes(k)), t); stop(); w.scan(false); }
 
+  // 실제 조명이 보낸 답(사용자 기록)과 직접 시험, 막힌 상태가 점검 정보에 나오는지
+  { const B = require('../web/brands.js'), x = h => Uint8Array.from(Buffer.from(h, 'hex')); const d = B.sidus.decode(x('26ac0100000040e11a6e02')); ok('실제 B7c의 답', d.on && d.int === 44 && d.cct === 4300, d); { const n = B.nanlite.decode(x('c11111030600010101040301336405000a000002020015e0000000'), {}); ok('실제 30X의 답', n.mode === 'cct' && n.cct === 5600 && n.int === 0, n); }
+    for (const [k, brand] of [['a150c', 'sidus'], ['pt30x', 'nanlite']]) { const e = new Engine(), w = new SimBT({ delay: 0, advert: 60 }), hub = new Hub(e, w, { fast: true }), stop = run(hub); hub.discover = true; w.add('n', k); await wait(120); const l = await hub.pair('n', k, '', () => {}), s = w.get('n').s; e.do({ t: 'set', map: { [l.id]: { on: true, int: 33, mode: 'cct', cct: 4300 } } }, Date.now()); await wait(900);
+      const seen = new Set(), t = setInterval(() => seen.add(s.int), 5), r = await hub.trial(l.id, () => {}); clearInterval(t); ok('직접 시험: ' + brand, seen.has(60) && seen.has(brand === 'nanlite' ? 1 : 10) && r.length > 4, [[...seen], r]); await wait(1500); ok('직접 시험 뒤 화면 값으로 돌아옴: ' + brand, s.on && s.int === 33 && s.cct === 4300, s);
+      e.do({ t: 'blackout', v: true }, Date.now()); ok('점검 정보에 소등 상태와 보낸 명령: ' + brand, await hub.report(l.id).then(t => /소등 켜짐/.test(t) && /보냄 /.test(t) && ![hub.nets[brand].netKey, hub.nets[brand].appKey, l.node.key].some(k => t.includes(k)))); stop(); w.scan(false); } }
+
   // 1-3. Aputure: 등록 직후 바로 눌러도 통하고, 옛 버전처럼 제조사 기능에만 연결된 조명은 "설정 다시 하기"로 고친다
   { const e = new Engine(), w = new SimBT({ delay: 0, advert: 60, max: 20 }), hub = new Hub(e, w, { fast: true }), stop = run(hub); hub.discover = true; w.add('b', 'b7c'); await wait(120); const l = await hub.pair('b', 'b7c', '', () => {}), x = w.get('b');
     ok('B7c 등록 때 응답까지 확인', hub.status(l).s === 'ok' && x.binds.size === 4, [hub.status(l), [...x.binds]]);
