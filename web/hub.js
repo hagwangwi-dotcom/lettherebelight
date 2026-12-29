@@ -9,7 +9,7 @@
 
   class Link {
     constructor(hub, brand, saved) {
-      this.hub = hub; this.brand = brand; this.codec = BRANDS[brand].codec; this.mesh = new Mesh(saved, () => hub.dirty());
+      this.hub = hub; this.brand = brand; this.codec = BRANDS[brand].codec; this.mesh = new Mesh(saved, () => hub.dirty()); this.mesh.low = !!this.codec.low; this.mute = 0; this.jumps = 0; this.jumpAt = 0;
       this.state = 'idle'; this.id = null; this.sh = new Map(); this.health = new Map(); this.next = 0; this.busy = false; this.waiters = []; this.fails = 0; this.retryAt = 0; this.pollAt = 0; this.wasCut = false; this.pausing = false; this.log = [];
       this.sync(); if (hub.engine) for (const l of this.lights) this.shadow(l);
     }
@@ -52,27 +52,31 @@
       if (r.reply) this.raw(r.reply).catch(() => {});
       for (const w of [...this.waiters]) if (w.test(r)) { this.waiters.splice(this.waiters.indexOf(w), 1); w.ok(r); }
       if (r.msg && !r.other) this.note(r.dev ? '설정' : r.dst === REPLY ? '답(1)' : '답', r.src, r.msg);
-      if (!r.msg || r.dev) return;
+      if (!r.msg || r.dev) return; if (!r.other) { this.mute = 0; if (this.hub.now() - this.jumpAt > 600000) this.jumps = 0; }
       // 다른 사람이 방금 이 조명을 조작함: 확인 안 된 우리 명령을 다시 보내 다투지 않고, 조명에 물어 결과를 따릅니다.
       if (r.other) { if (this.codec.isSet(r.msg)) for (const l of this.lights) if (r.dst === l.node.addr || r.dst === ALL) { const s = this.shadow(l); s.settle = s.nag = 0; s.redo = null; s.ok = true; s.yield = this.hub.now(); this.healthOf(l).asked = 0; this.pollAt = Math.max(this.pollAt, this.hub.now() + 150); } return; }
       const l = this.lights.find(x => x.node.addr === r.src); if (!l) return;
-      let d = this.codec.decode(r.msg, l); const h = this.healthOf(l); h.seen = this.hub.now(); h.miss = 0; h.ever = true; if (h.off) { h.off = false; this.hub.changed(); }
-      // 0x0001로 온 답의 "켜짐"은 실제 B7c에서 맞게 읽혔지만, "꺼짐"은 확인된 적이 없습니다. 잘못 믿으면 조작이 막히므로 모르는 답으로 봅니다.
-      if (d && d.mode && !d.on && r.dst === REPLY) d = { other: 0 };
+      const d = this.codec.decode(r.msg, l), h = this.healthOf(l); h.seen = this.hub.now(); h.miss = 0; h.ever = true; if (h.off) { h.off = false; this.hub.changed(); }
       if (!d || this.testing) return;
+      if (this.codec.raw && !l.wide && this.codec.raw(r.msg) > 100) l.wide = true; // 100을 넘는 값을 쓰는 것이 확인된 튜브는 단위를 바꾸지 않습니다
       if (d.battery) { h.battery = d.battery; this.hub.changed(); }
       const s = this.shadow(l), want = this.hub.engine.frame(this.hub.now())[l.id]; // 방금 누른 조작까지 포함한 최신 값과 비교
       if (!d.mode) { if (d.other === 7 && !want.fx && !s.settle && !s.redo && s.tries++ < 4) this.again(s, true); else if (!d.battery) s.ok = true; return; }
       // 아직 보낼 것이 남았거나 방금 바꾼 조명이면, 늦게 도착한 옛 상태를 무시합니다.
       if (this.hub.now() - s.at < 300 || s.settle || s.redo || this.codec.plan(l, want, s)) return;
-      const sig = JSON.stringify(d), lum = x => x.on ? x.int : 0, same = s.base === sig || (s.sent || []).some(x => Math.abs(x - lum(d)) < .11), cut = !want.on && (this.hub.engine.blackout || !!this.hub.engine.solo || !this.hub.engine.master);
+      const sig = JSON.stringify(d), lum = x => x.on ? x.int : 0, same = s.base === sig || (s.sent || []).some(x => Math.abs(x - lum(d)) < (l.dim100 ? .51 : .11)), cut = !want.on && (this.hub.engine.blackout || !!this.hub.engine.solo || !this.hub.engine.master);
+      // 밝기 단위(0~100 또는 0~1000)가 기종 문서와 다른 튜브: 100을 넘는 값이 거듭 안 먹으면 단위를 바꿔 다시 보냅니다.
+      if (this.codec.raw && !s.ok && want.on && !l.wide) {
+        const got = this.codec.raw(r.msg), big = !l.dim100 && s.int > 100 && got <= 100, none = l.dim100 && h.unit === 1 && s.int > 0 && got === 0;
+        if ((big && !h.unit || none) && (h.low = (h.low || 0) + 1) > 2) { h.low = 0; h.unit = (h.unit || 0) + 1; this.hub.engine.do({ t: 'light.edit', id: l.id, dim100: big }, this.hub.now()); Object.assign(s, { int: null, tries: 0, redo: null }); this.hub.changed(true); return; }
+      }
       // 명령이 유실됐으면 다시 보냄. 다만 명령 전 상태도, 우리가 보낸 값도 아니라면 다른 사람이 만진 것일 수 있어 한 번만 고집합니다. 소등·솔로로 꺼야 할 때는 더 여러 번.
       if (!s.ok && !this.match(l, want, d) && s.tries++ < (cut ? 8 : same ? 4 : 1)) { this.again(s); return; }
       s.ok = true; s.nag = 0; s.yield = 0; s.base = sig; if (d.on && this.match(l, want, d)) s.sure = s.look; if (this.hub.engine.adopt(l.id, d)) { this.assume(l, s); this.hub.changed(true); }
       // 소등·솔로 중인데 본체에서 켰거나 전원이 다시 들어와 켜진 조명. 멋대로 끄지 않고 알려만 줍니다.
       const lit = !!d.on && cut; if (lit !== !!h.lit) { h.lit = lit; this.hub.changed(); }
     }
-    match(l, o, d) { return !o.on ? !d.on : d.on && Math.abs(d.int - o.int) < .11 && (o.mode === 'hsi' ? d.mode === 'hsi' && d.hue === o.hue && d.sat === o.sat : !l.cct || (d.mode === 'cct' && d.cct === o.cct)); }
+    match(l, o, d) { return !o.on ? !d.on : d.on && Math.abs(d.int - o.int) < (l.dim100 ? .51 : .11) && (o.mode === 'hsi' ? d.mode === 'hsi' && d.hue === o.hue && d.sat === o.sat : !l.cct || (d.mode === 'cct' && d.cct === o.cct)); }
     again(s, wasFx) { s.settle = 0; s.redo = { at: 0, wasFx: !!wasFx, look: '', lum: s.lum }; }
     // 앱을 켠 직후에는 "이미 화면과 같은 상태"라고 보고 아무것도 보내지 않습니다. 앱을 열었다고 현장 조명이 바뀌면 안 되기 때문입니다.
     assume(l, s) { const o = this.hub.engine.frame(this.hub.now())[l.id]; for (let i = 0; i < 8; i++) { const p = this.codec.plan(l, o, s); if (!p) break; Object.assign(s, p.set); } s.ok = true; s.settle = 0; s.redo = null; }
@@ -92,6 +96,8 @@
       throw err;
     }
 
+    // 연결은 됐는데 아무도 답하지 않으면, 다른 기기가 같은 번호로 더 앞선 순서 번호를 써서 우리 명령이 무시되는 것일 수 있습니다. 조금씩 크게 건너뛰어 봅니다.
+    behind() { if (this.mesh.low && ++this.mute % 4 === 0 && this.jumps < 5) { this.mesh.skip(256 * 4 ** this.jumps++); this.jumpAt = this.hub.now(); } }
     note(what, addr, msg) { this.log.push(`${what} ${addr.toString(16)} ${H(msg)}`); if (this.log.length > 150) this.log.shift(); }
     // 엔진을 거치지 않고 밝기를 직접 바꿔 봅니다. 앱의 상태 때문인지, 조명이 명령을 무시하는지 가려냅니다.
     async trial(l, say) {
@@ -99,7 +105,7 @@
       const go = async (name, msg, dst, src) => { const seen = [], old = this.note; this.note = (w, x, m) => { if (x === a && w !== '보냄') seen.push(H(m)); old.call(this, w, x, m); }; try { say(name); if (msg) { await this.raw(this.mesh.access(dst || a, msg, null, src).pdus[0]); await wait(T); } await this.raw(this.mesh.access(a, this.codec.ask(), null, src).pdus[0]); await wait(T); } finally { delete this.note; } out.push(`${name}: ${[...new Set(seen)].join(' , ') || '답 없음'}`); };
       try {
         await go('처음'); for (const [name, msg] of this.codec.trial(l)) await go(name, msg);
-        if (this.brand === 'sidus') { const m = this.codec.trial(l); await go('보낸이 1 · ' + m[1][0], m[1][1], a, REPLY); await go('전체에게 · ' + m[2][0], m[2][1], ALL); }
+        if (this.brand === 'sidus') { const m = this.codec.trial(l); await go('예전 번호 · ' + m[1][0], m[1][1], a, this.mesh.s.src); await go('전체에게 · ' + m[2][0], m[2][1], ALL); }
       } finally { this.testing = false; }
       return out;
     }
@@ -107,7 +113,7 @@
     // 설정 명령에 답하지 않는 조명이 실제로는 제어 명령을 알아듣는지, 상태를 물어 확인합니다.
     async probe(addr) {
       for (let t = 0; t < 3; t++) {
-        const got = this.until(r => r.msg && !r.dev && !r.other && r.src === addr, this.hub.fast ? 150 : 2000); got.catch(() => {});
+        const got = this.until(r => r.msg && !r.dev && !r.other && r.src === addr, this.hub.fast ? 150 : 2000); got.catch(() => {}); if (t && this.mesh.low && !this.testing) this.mesh.skip(256);
         await this.raw(this.mesh.access(addr, this.codec.ask()).pdus[0]); try { await got; return true; } catch {}
       }
       return false;
@@ -139,7 +145,7 @@
         else if (now >= this.pollAt && this.lights.length) {
           const due = x => { const q = this.healthOf(x); return q.asked ? (now - q.asked) / (!this.shadow(x).yield && (this.shadow(x).ok || this.hub.engine.phoneFx(x)) ? (q.miss && q.miss < 5 ? 2500 : 6000) : q.miss < 6 ? 500 : 3000) : 1e9; }, l = this.lights.reduce((a, b) => due(a) >= due(b) ? a : b), h = this.healthOf(l), power = this.codec.askPower && MODELS[l.model].battery && this.shadow(l).ok && !this.shadow(l).yield && (!h.battery || (h.turn = ((h.turn || 0) + 1) % 5) === 0) && !(h.flip = !h.flip && !h.battery);
           this.pollAt = now + (this.lights.some(x => !this.healthOf(x).asked) ? 80 : this.lights.some(x => this.shadow(x).yield || (!this.shadow(x).ok && !this.hub.engine.phoneFx(x))) ? 250 : Math.max(400, 6000 / this.lights.length));
-          job = { addr: l.node.addr, msg: power ? this.codec.askPower() : this.codec.ask(), done: () => { h.asked = this.hub.now(); h.miss++; if (h.miss > 4 && now - h.seen > 20000 && h.ever && !h.off) { h.off = true; this.hub.changed(); } } };
+          job = { addr: l.node.addr, msg: power ? this.codec.askPower() : this.codec.ask(), done: () => { h.asked = this.hub.now(); h.miss++; this.behind(); if (h.miss > 4 && now - h.seen > 20000 && h.ever && !h.off) { h.off = true; this.hub.changed(); } } };
         }
       }
       if (!job) return;

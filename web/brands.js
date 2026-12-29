@@ -34,6 +34,7 @@
     police: [7, 11, f(2, 46) | f(5, 50), 54], chase: [7, 12, f(100, 43) | f(5, 50), 54], party: [7, 13, f(100, 43) | f(5, 50), 54], fireworks: [7, 14, f(5, 50), 54]
   };
   const sidus = {
+    low: true, // 제어 명령을 0x0001에서 보냄
     power: on => pack(f(0x8c, 72) | f(on ? 1 : 0, 64)),
     bright: i => pack(f(0x8f, 72) | f(i, 62)),
     cct(i, k, gm) { const c = clamp(Math.round(k / 10), 80, 2000); return pack(f(0x82, 72) | f(i, 62) | (c < 1001 ? f(c, 52) : f((c + 0x18) & 0x3ff, 52) | f(1, 42)) | f(clamp(Math.round(gm / 10), -10, 10) + 10, 45)); },
@@ -96,6 +97,7 @@
       if (m === 3 && sh.sat !== o.sat) return { set: { sat: o.sat }, msg: nanlite.set(12, o.sat * 256) };
       return sh.int !== i ? bright() : null;
     },
+    raw: m => m.length > 20 ? C.rd(m, 17, 2) : NaN,
     isSet: m => m.length > 5 && m[0] === 0xC1 && m[4] === 0x20,
     decode(m, l) {
       if (m.length < 3 || m[0] !== 0xC1 || m[1] !== 0x11 || m[2] !== 0x11) return null;

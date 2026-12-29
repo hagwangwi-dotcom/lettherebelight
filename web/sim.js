@@ -50,6 +50,7 @@
         return;
       }
       if (!this.bound) return;
+      if (this.sidus && r.src >= 0x7000 && !this.w.o.anysrc) return; // 실제 amaran처럼 0x7xxx에서 온 제어 명령은 무시합니다
       this.got++; const s = this.s; if (this.sidus ? m[0] !== 0x26 : m[0] !== 0xC1) return;
       if (this.sidus) {
         const b = m.subarray(1), bits = b.reduceRight((v, x) => (v << 8n) | BigInt(x), 0n), g = (at, n) => Number((bits >> BigInt(at)) & ((1n << BigInt(n)) - 1n)), c = b[9];
@@ -66,12 +67,12 @@
       } else {
         const p = m.subarray(3), v = rd(p, 4, 2);
         if (p[1] === 0x20 && p[2] === 9) s.mode = p[3] === 3 ? 'hsi' : 'cct';
-        else if (p[1] === 0x20 && p[2] === 1) { if (p[3] === 1) { s.int = v / 10; s.on = v > 0; } else if (p[3] === 3) { if (s.mode !== 'cct') this.w.errors.push('튜브: 모드와 맞지 않는 색온도 명령'); s.cct = v; } else if (p[3] === 5) { if (s.mode !== 'hsi') this.w.errors.push('튜브: 모드와 맞지 않는 색상 명령'); s.hue = v; } else if (p[3] === 12) s.sat = p[4]; else this.w.errors.push('튜브: 모르는 항목 ' + p[3]); }
-        else if (p[1] === 1 && p[2] === 3) say(cat([0xC1, 0x11, 0x11], [p[0], 2, 0, 0, 1, 1, 4, 3, 1, 0, 0, 0, 0], s.mode === 'hsi' ? cat([7], be(Math.round(s.int * 10), 2), [3, 1], be(s.hue, 2), [s.sat]) : cat([10], be(Math.round(s.int * 10), 2), [2, 2, 0], be(s.cct, 2), [0, 0, 0])));
+        else if (p[1] === 0x20 && p[2] === 1) { if (p[3] === 1) { if (this.w.o.dim100 && v > 100) return; s.int = v / (this.w.o.dim100 ? 1 : 10); s.on = v > 0; } else if (p[3] === 3) { if (s.mode !== 'cct') this.w.errors.push('튜브: 모드와 맞지 않는 색온도 명령'); s.cct = v; } else if (p[3] === 5) { if (s.mode !== 'hsi') this.w.errors.push('튜브: 모드와 맞지 않는 색상 명령'); s.hue = v; } else if (p[3] === 12) s.sat = p[4]; else this.w.errors.push('튜브: 모르는 항목 ' + p[3]); }
+        else if (p[1] === 1 && p[2] === 3) say(cat([0xC1, 0x11, 0x11], [p[0], 2, 0, 0, 1, 1, 4, 3, 1, 0, 0, 0, 0], s.mode === 'hsi' ? cat([7], be(Math.round(s.int * (this.w.o.dim100 ? 1 : 10)), 2), [3, 1], be(s.hue, 2), [s.sat]) : cat([10], be(Math.round(s.int * (this.w.o.dim100 ? 1 : 10)), 2), [2, 2, 0], be(s.cct, 2), [0, 0, 0])));
       }
     }
     raw(v) { const b = new Uint8Array(10); for (let i = 0; i < 10; i++) { b[i] = Number(v & 255n); v >>= 8n; } b[0] = 0; b[0] = b.reduce((a, x) => a + x, 0) & 255; return cat([0x26], b); }
-    pack(cmd, s, rest) { return this.raw(BigInt(cmd) << 72n | BigInt(Math.round(s.int * 10)) << 62n | rest | (s.on && !this.w.o.reply1 ? 256n : 0n)); }
+    pack(cmd, s, rest) { return this.raw(BigInt(cmd) << 72n | BigInt(Math.round(s.int * 10)) << 62n | rest | (s.on ? 256n : 0n)); }
   }
 
   // 블루투스 어댑터와 같은 모양의 가상 세계

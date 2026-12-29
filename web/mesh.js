@@ -15,7 +15,12 @@
       this.idKey = C.k1(this.net, C.s1('nkik'), cat(C.ascii('id128'), [1]));
       this.seq = s.seq; this.reserved = s.seq; this.updating = false;
       this.rx = new Map(); this.done = new Map(); this.last = new Map(); this.devKeys = new Map();
+      this.low = false; this.mine = new Set();
     }
+    // 제어 명령을 보낼 때 쓰는 번호. 실제 amaran 조명이 0x7xxx에서 보낸 제어 명령은 무시하고 0x0001에서 보낸 것만 받아들였습니다(설정 명령은 어느 번호든 받음).
+    // 두 기기가 이 번호를 함께 쓰므로, 상대가 보낸 순서 번호를 들으면 그보다 앞으로 맞춥니다. 뒤처진 번호는 조명이 무시합니다.
+    get user() { return this.low ? this.s.user || REPLY : this.s.src; }
+    skip(n) { if (this.seq + n < SEQ_LIMIT) this.seq += n; }
     static create() {
       return { netKey: hex(C.random(16)), appKey: hex(C.random(16)), iv: 0, src: Mesh.source(), seq: 1, next: FIRST_NODE };
     }
@@ -25,7 +30,7 @@
     setApp(key) { this.s.appKey = key; this.app = unhex(key); this.aid = C.k4(this.app); this.save(); }
     // 앱이 갑자기 꺼져도 번호가 되돌아가지 않도록 미리 묶어서 저장합니다.
     nextSeq() {
-      if (this.seq >= SEQ_LIMIT) { this.s.src = Mesh.source(); this.seq = 1; this.reserved = 1; }
+      if (this.seq >= SEQ_LIMIT) { this.s.src = Mesh.source(); if (this.low) this.s.user = this.user % 15 + 1; this.seq = 1; this.reserved = 1; }
       if (this.seq >= this.reserved) { this.reserved = this.seq + SEQ_BLOCK; this.s.seq = this.reserved; this.save(); }
       return this.seq++;
     }
@@ -49,8 +54,8 @@
     }
     // access 메시지를 프록시 패킷 목록으로. 긴 메시지는 분할하고 재전송용 정보를 함께 돌려줍니다.
     access(dst, msg, devKey, src) {
-      src = src || this.s.src;
-      const seq0 = this.nextSeq(), key = devKey || this.app, iv = this.txIv, ttl = 7, head = devKey ? 0 : 64 | this.aid;
+      src = src || (devKey ? this.s.src : this.user);
+      const seq0 = this.nextSeq(), key = devKey || this.app, iv = this.txIv, ttl = 7, head = devKey ? 0 : 64 | this.aid; if (src < FIRST_NODE) { this.mine.add(seq0); if (this.mine.size > 400) this.mine.delete(this.mine.values().next().value); }
       const up = C.ccmEnc(key, cat([devKey ? 2 : 1, 0], be(seq0, 3), be(src, 2), be(dst, 2), be(iv, 4)), msg, 4);
       if (up.length <= 15) return { pdus: [cat([0], this.network(0, ttl, seq0, src, dst, cat([head], up), iv))], n: 0 };
       const n = Math.ceil(up.length / 12) - 1, zero = seq0 & 0x1fff;
@@ -91,7 +96,8 @@
       const p = this.openNetwork(body); if (!p || p.src === self) return null;
       const b0 = p.lower[0];
       if (p.ctl) return p.dst === self && b0 === 0 && p.lower.length >= 7 ? { ack: true, src: p.src, zero: (rd(p.lower, 1, 2) >> 2) & 0x1fff, block: rd(p.lower, 3, 4) } : null;
-      const other = p.src >= 0x7000 && p.src < 0x8000; // 같은 네트워크를 쓰는 다른 휴대폰이 조명에 보낸 명령
+      const low = !me && p.src < FIRST_NODE; if (low && this.mine.has(p.seq)) return null;
+      const other = low || p.src >= 0x7000 && p.src < 0x8000; // 같은 네트워크를 쓰는 다른 휴대폰이 조명에 보낸 명령
       if (p.dst !== self && p.dst < 0xC000 && (me || p.dst !== REPLY) && (me || !other || !(b0 & 64) || b0 & 128)) return null;
       const akf = b0 & 64; if (akf && (b0 & 63) !== this.aid) return null;
       const open = (up, seq, n) => {
@@ -101,6 +107,7 @@
       const fresh = seq => { const now = p.iv * 0x1000000 + seq, was = this.last.get(p.src); if (was != null && now <= was) return false; this.last.set(p.src, now); return true; };
       if (!(b0 & 128)) {
         const msg = open(p.lower.subarray(1), p.seq, 4);
+        if (msg && low && p.seq >= this.seq && p.seq < SEQ_LIMIT) this.seq = p.seq + 1;
         return msg && fresh(p.seq) ? { src: p.src, dst: p.dst, msg, dev: !akf, other } : null;
       }
       const h = rd(p.lower, 1, 3), zero = (h >> 10) & 0x1fff, o = (h >> 5) & 31, n = h & 31, id = p.src + ':' + zero;
