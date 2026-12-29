@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="16">
+<meta name="build" content="17">
 <title>촬영장 조명 리모컨</title>
 <meta name="claude:search" content="아이폰과 아이패드용 촬영장 조명 리모컨. 조명을 골라 밝기, 색온도, 컬러, 효과를 바꾸고, 배치도와 씬 큐, 테이크별 조명 기록, 회로 전력 계산을 한곳에서 쓴다. 어두운 화면에 조명이 실제 빛 색으로 켜진다. 라이팅 콘솔, lighting remote, light plot.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -99,6 +99,7 @@ body.many .tile .pw u{display:none}body.many .tile .pw::before{content:"";width:
 #who{display:flex;align-items:center}#who strong{flex:1;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ghost{background:none;width:44px;padding:0;display:grid;place-items:center;color:var(--dim)}#clear{margin-right:-10px}
 .sl{display:grid;grid-template:"lb num" 32px "rg rg" 44px/1fr auto;align-items:center;margin-top:4px}.lb{grid-area:lb;font-size:13px;color:var(--dim)}.sl input{grid-area:rg}.sl .num{grid-area:num;min-height:36px;min-width:56px;padding:0;background:none;text-align:right;font-size:20px;font-weight:300;letter-spacing:-.03em}
+.sl.st{grid-template:"lb dn num up" 44px "rg rg rg rg" 44px/1fr 44px auto 44px}.sl.st .num{text-align:center;min-width:76px;min-height:44px}.stp{grid-area:dn;padding:0;background:none;color:var(--dim);font-size:24px;font-weight:300}.stp.up{grid-area:up;margin-right:-10px}#pwr svg.i{width:20px;height:20px;stroke-width:1.8}#pwr[aria-pressed=true]{color:var(--ink)}
 input[type=range]{-webkit-appearance:none;appearance:none;height:44px;min-height:44px;margin:0;padding:0;border-radius:var(--r);background:none;touch-action:none}
 input[type=range]::-webkit-slider-runnable-track{height:44px;border-radius:var(--r);background:var(--t)}
 /* 손잡이는 가늘어 보이지만 잡는 폭은 30px입니다. ui.js의 fills와 함께 고칩니다 */
@@ -135,7 +136,7 @@ nav button{background:none;border-radius:0;color:var(--dim);padding:6px 0;font-s
 }
 @media(min-width:820px) and (orientation:portrait){#grid{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(104px,min(170px,calc((100dvh - 200px)/5)))}.tile .v.pc{font-size:32px}.cue .play{grid-template-columns:40px minmax(0,1fr) minmax(0,36%)}}
 /* 낮은 화면: 이름, 페이더, 값을 한 줄에. 선택 중에는 색 조절이 전체 밝기 뒤에 깔리지 않게 합니다 */
-@media(max-height:700px){#panel .sl{grid-template:"lb rg num" 44px/44px 1fr 62px;gap:8px;margin-top:6px}.sl .num{font-size:18px}}
+@media(max-height:700px){#panel .sl{grid-template:"lb rg num" 44px/44px 1fr 62px;gap:8px;margin-top:6px}.sl .num{font-size:18px}.stp{display:none}.sl.st .num{min-width:0;text-align:right}}
 @media(max-height:480px){nav button span{display:none}}
 @media(min-width:820px) and (max-height:480px){
  header{min-height:60px;padding-block:calc(6px + var(--st)) 6px}#proj{font-size:20px}nav{grid-template-rows:repeat(4,60px);padding-top:calc(60px + var(--st))}nav button[aria-current=page]::before{top:14px;bottom:14px}
@@ -175,8 +176,8 @@ body.night .go{background:var(--hi);color:var(--ink);box-shadow:inset 0 0 0 1px 
 
 <section id="panel" hidden aria-label="선택한 조명 조절">
   <button id="fold" aria-label="조절 패널 접기 또는 펼치기"></button>
-  <div id="who"><strong></strong><button class="ghost" id="etc" aria-label="더 많은 조작"></button><button class="ghost" id="clear" aria-label="선택 해제"></button></div>
-  <div class="sl"><span class="lb" aria-hidden="true">밝기</span><input type="range" class="fill" id="int" min="0" max="100" aria-label="밝기"><button class="num" data-num="int" aria-label="밝기 숫자로 입력"></button></div>
+  <div id="who"><strong></strong><button class="ghost" id="pwr" aria-pressed="false" aria-label="선택한 조명 켜기"></button><button class="ghost" id="etc" aria-label="더 많은 조작"></button><button class="ghost" id="clear" aria-label="선택 해제"></button></div>
+  <div class="sl st"><span class="lb" aria-hidden="true">밝기</span><input type="range" class="fill" id="int" min="0" max="100" aria-label="밝기"><button class="stp" data-step="-1" aria-label="밝기 1% 내리기">−</button><button class="stp up" data-step="1" aria-label="밝기 1% 올리기">+</button><button class="num" data-num="int" aria-label="밝기 숫자로 입력"></button></div>
   <div class="tabs" id="tabs"><button data-tab="cct">화이트</button><button data-tab="hsi">컬러</button><button data-tab="fx">효과</button></div>
   <div id="p-cct">
     <div class="sl"><span class="lb" aria-hidden="true">색온도</span><input type="range" id="cct" step="50" aria-label="색온도"><button class="num" data-num="cct" aria-label="색온도 숫자로 입력"></button></div>
