@@ -27,8 +27,8 @@
   function draw() {
     sel = new Set([...sel].filter(id => E.light(id)));
     $('#proj').textContent = E.p.name; $('#undo').disabled = !E.undo.length; document.body.classList.toggle('black', E.blackout); document.body.classList.toggle('night', !!E.settings.night);
-    if (active !== 'master') $('#master').value = E.master; $('#master-o').value = $('#master').value + '%'; $('#black').setAttribute('aria-pressed', E.blackout); $('#black').textContent = E.blackout ? '켜기' : '소등'; $('#map').hidden = view !== 'lights' && view !== 'plot'; $('#map').setAttribute('aria-pressed', view === 'plot');
-    const fresh = news && news.state === 'ready' && news.next !== skipped, bar = $('#bar'), stuck = E.blackout ? ['소등 중이라 조작해도 조명이 바뀌지 않습니다', 'relight', '소등 풀기'] : !E.master ? ['전체 밝기가 0%라 조명이 켜지지 않습니다', 'full', '100%로'] : null; bar.hidden = !E.solo && !fresh && !stuck && !copied; bar.innerHTML = (stuck ? `<div role="status"><span>${stuck[0]}</span><button data-do="${stuck[1]}">${stuck[2]}</button></div>` : '') + (E.solo ? `<div><span>${E.solo.length}대만 켜는 중</span><button data-do="unsolo">모두 보기</button></div>` : '') + (copied ? `<div class="new"><span>'${esc(copied.name)}' 복사함<small>붙여넣을 조명을 고르세요</small></span><button data-do="uncopy">닫기</button><button data-do="paste">붙여넣기</button></div>` : '') + (fresh ? '<div class="new" role="status"><span>새 버전이 나왔습니다<small>새로고침하는 동안 조명과 잠시 끊깁니다</small></span><button data-do="later">나중에</button><button data-do="renew">새로고침</button></div>' : '');
+    if (active !== 'master') $('#master').value = E.master; $('#master-o').value = $('#master').value + '%'; $('#black').setAttribute('aria-pressed', E.blackout); $('#black').textContent = E.blackout ? 'ON' : 'OFF'; $('#black').setAttribute('aria-label', E.blackout ? 'ON, 모든 조명 다시 켜기' : 'OFF, 모든 조명 끄기'); $('#map').hidden = view !== 'lights' && view !== 'plot'; $('#map').setAttribute('aria-pressed', view === 'plot');
+    const fresh = news && news.state === 'ready' && news.next !== skipped, bar = $('#bar'), stuck = E.blackout ? ['전체 OFF 상태라 조작해도 조명이 바뀌지 않습니다', 'relight', 'ON'] : !E.master ? ['전체 밝기가 0%라 조명이 켜지지 않습니다', 'full', '100%로'] : null; bar.hidden = !E.solo && !fresh && !stuck && !copied; bar.innerHTML = (stuck ? `<div role="status"><span>${stuck[0]}</span><button data-do="${stuck[1]}">${stuck[2]}</button></div>` : '') + (E.solo ? `<div><span>${E.solo.length}대만 켜는 중</span><button data-do="unsolo">모두 보기</button></div>` : '') + (copied ? `<div class="new"><span>'${esc(copied.name)}' 복사함<small>붙여넣을 조명을 고르세요</small></span><button data-do="uncopy">닫기</button><button data-do="paste">붙여넣기</button></div>` : '') + (fresh ? '<div class="new" role="status"><span>새 버전이 나왔습니다<small>새로고침하는 동안 조명과 잠시 끊깁니다</small></span><button data-do="later">나중에</button><button data-do="renew">새로고침</button></div>' : '');
     for (const b of $$('#nav button')) b.dataset.v === (view === 'plot' ? 'lights' : view) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
     for (const v of $$('.view')) v.hidden = v.id !== 'v-' + view;
     ({ lights: drawLights, plot: drawPlot, scenes: drawScenes, log: drawLog, tools: drawTools })[view](); paint(); panel(); links();
@@ -87,7 +87,7 @@
   const names = p => p.slice(0, 5).map(l => esc(l.name)).join(', ') + (p.length > 5 ? ` 외 ${p.length - 5}대` : '');
   // 소등 중에 깜빡이면 조명이 켜지므로 먼저 묻습니다.
   function dark(fn) {
-    if (!E.blackout) return fn(); dialog('<h2>소등 중입니다</h2><p>깜빡이는 2초 동안 <b>조명이 켜집니다.</b> 촬영 중이면 취소하세요.</p><div class="act"><button data-x="run">깜빡이기</button><button data-close data-first>취소</button></div>');
+    if (!E.blackout) return fn(); dialog('<h2>전체 OFF 상태입니다</h2><p>깜빡이는 2초 동안 <b>조명이 켜집니다.</b> 촬영 중이면 취소하세요.</p><div class="act"><button data-x="run">깜빡이기</button><button data-close data-first>취소</button></div>');
     D.querySelector('[data-x=run]').onclick = () => { const was = D.firstChild; fn(); if (D.firstChild === was) D.close(); };
   }
   // 여러 조명에 같은 작업을 한 대씩 하고, 안 된 조명만 모아 알려 줍니다.
@@ -125,6 +125,14 @@
   }
 
   // ── 배치도 ──
+  // 배치도만 확대합니다. k는 배율, x·y는 밀린 거리(px). 조명 표시는 커지지 않고 사이가 벌어집니다. 저장하지 않습니다.
+  const Z = { k: 1, x: 0, y: 0 };
+  function zoom(k, cx, cy, dx = 0, dy = 0) {
+    const s = $('#stage'), W = s.clientWidth, H = s.clientHeight, was = Z.k; Z.k = Math.min(4, Math.max(1, k)); if (Z.k < 1.02) Z.k = 1;
+    Z.x = Math.min(0, Math.max(W - W * Z.k, cx + dx - (cx - Z.x) * Z.k / was)); Z.y = Math.min(0, Math.max(H - H * Z.k, cy + dy - (cy - Z.y) * Z.k / was));
+    s.style.setProperty('--z', Z.k); s.style.setProperty('--x', Z.x + 'px'); s.style.setProperty('--y', Z.y + 'px');
+    const [less, now, more] = $$('#zoom button'); less.disabled = now.disabled = Z.k === 1; more.disabled = Z.k === 4; now.textContent = Math.round(Z.k * 100) + '%';
+  }
   function drawPlot() {
     const P = E.p.plot, un = E.lights.filter(l => !P.pos[l.id]);
     $('#plotbar').innerHTML = (un.length ? `<button data-do="place">배치 안 한 조명 ${un.length}대 놓기</button>` : '') + Object.entries(PROPS).filter(([k]) => k !== 'lamp').map(([k, n]) => `<button data-prop="${k}">+ ${n}</button>`).join('');
@@ -132,31 +140,43 @@
     $('#pins').innerHTML = P.props.map(o => pin(o.id, o.x, o.y, `<u style="transform:rotate(${o.r}deg)">${ic(o.kind)}</u>${esc(o.name)}`, 'prop')).join('') + E.lights.filter(l => P.pos[l.id]).map(l => pin(l.id, P.pos[l.id].x, P.pos[l.id].y, `<u></u>${esc(l.name)}`, '')).join('');
     if (!pick || !(P.pos[pick] || P.props.some(o => o.id === pick))) pick = null; $('#rot').innerHTML = ic('rot'); beams();
   }
-  function handle() { const P = E.p.plot, o = P.pos[pick] || P.props.find(x => x.id === pick), b = $('#rot'), s = $('#stage'); b.hidden = !o; if (!o) return; const a = o.r * Math.PI / 180; b.style.left = o.x * s.clientWidth + Math.cos(a) * 64 + 'px'; b.style.top = o.y * s.clientHeight + Math.sin(a) * 64 + 'px'; }
+  function handle() { const P = E.p.plot, o = P.pos[pick] || P.props.find(x => x.id === pick), b = $('#rot'), s = $('#stage'); b.hidden = !o; if (!o) return; const a = o.r * Math.PI / 180; b.style.left = Z.x + o.x * s.clientWidth * Z.k + Math.cos(a) * 64 + 'px'; b.style.top = Z.y + o.y * s.clientHeight * Z.k + Math.sin(a) * 64 + 'px'; }
   function beams() {
     const s = $('#stage'), c = $('#beams'), W = s.clientWidth, H = s.clientHeight, r = Math.min(2, devicePixelRatio || 1); if (!W) return;
     if (c.width !== Math.round(W * r) || c.height !== Math.round(H * r)) { c.width = Math.round(W * r); c.height = Math.round(H * r); }
     const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H); g.globalCompositeOperation = 'lighter';
     for (const l of E.lights) {
-      const q = E.p.plot.pos[l.id], o = out[l.id] && out[l.id].show; if (!q || !o || !o.on) continue; const x = q.x * W, y = q.y * H, R = Math.min(W, H) * (.35 + .5 * Math.sqrt(o.int / 100)), a = q.r * Math.PI / 180, w = /pt|f21|b7/.test(l.model) ? 1.2 : .42, f = g.createRadialGradient(x, y, 0, x, y, R);
+      const q = E.p.plot.pos[l.id], o = out[l.id] && out[l.id].show; if (!q || !o || !o.on) continue; const x = Z.x + q.x * W * Z.k, y = Z.y + q.y * H * Z.k, R = Z.k * Math.min(W, H) * (.35 + .5 * Math.sqrt(o.int / 100)), a = q.r * Math.PI / 180, w = /pt|f21|b7/.test(l.model) ? 1.2 : .42, f = g.createRadialGradient(x, y, 0, x, y, R);
       g.globalAlpha = .12 + .5 * o.int / 100; f.addColorStop(0, lamp(l, o)); f.addColorStop(1, 'transparent'); g.fillStyle = f; g.beginPath(); g.moveTo(x, y); g.arc(x, y, R, a - w, a + w); g.fill();
     }
     g.globalAlpha = 1; for (const p of $$('#pins .pin')) { const id = p.dataset.pin, l = E.light(id); p.setAttribute('aria-pressed', sel.has(id) || pick === id); if (l && out[id]) { const o = out[id].show; p.firstChild.style.setProperty('--c', o.on ? lamp(l, o) : '#292b2f'); } } handle();
   }
   function plotEvents() {
-    const st = $('#stage'); let d = null; const at = e => { const b = st.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height, b]; };
+    const st = $('#stage'); let d = null, pan = null; const on = new Map(), at = e => { const b = $('#pins').getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height, b]; };
+    // 손가락들의 가운데와 벌어진 거리
+    const hold = () => { const b = st.getBoundingClientRect(), p = [...on.values()], x = p.reduce((s, q) => s + q[0], 0) / p.length - b.left, y = p.reduce((s, q) => s + q[1], 0) / p.length - b.top; return { x, y, r: p.length > 1 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) || 1 : 0 }; };
     st.addEventListener('pointerdown', e => {
-      const p = e.target.closest('.pin'), r = e.target.closest('#rot'), [x, y] = at(e); if (!p && !r) { pick = null; sel.clear(); tab = null; draw(); return; }
-      e.preventDefault(); st.setPointerCapture(e.pointerId); const id = r ? pick : p.dataset.pin, o = E.p.plot.pos[id] || E.p.plot.props.find(k => k.id === id); d = { id, r: !!r, o: { ...o }, x, y, moved: false, light: !!E.p.plot.pos[id], el: p };
+      if (e.target.closest('#zoom') || on.size > 1) return; const p = e.target.closest('.pin'), r = e.target.closest('#rot'), [x, y] = at(e); e.preventDefault(); st.setPointerCapture(e.pointerId); on.set(e.pointerId, [e.clientX, e.clientY]);
+      if (on.size > 1) { d = null; pan = { ...hold(), moved: true }; return; } if (!p && !r) { pan = { ...hold(), moved: false }; return; }
+      const id = r ? pick : p.dataset.pin, o = E.p.plot.pos[id] || E.p.plot.props.find(k => k.id === id); d = { id, r: !!r, o: { ...o }, x, y, moved: false, light: !!E.p.plot.pos[id], el: p };
     });
     st.addEventListener('pointermove', e => {
+      if (on.has(e.pointerId)) on.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pan) { if (!on.has(e.pointerId)) return; const h = hold(); if (!pan.moved && Math.hypot(h.x - pan.x, h.y - pan.y) < 6) return; zoom(h.r && pan.r ? Z.k * h.r / pan.r : Z.k, pan.x, pan.y, h.x - pan.x, h.y - pan.y); pan = { ...h, moved: true }; beams(); return; }
       if (!d) return; const [x, y, b] = at(e); if (!d.moved && Math.hypot((x - d.x) * b.width, (y - d.y) * b.height) < 6) return; d.moved = true; const n = { ...d.o };
       if (d.r) n.r = Math.round(Math.atan2((y - d.o.y) * b.height, (x - d.o.x) * b.width) * 180 / Math.PI / 5) * 5; else { n.x = Math.min(.97, Math.max(.03, d.o.x + x - d.x)); n.y = Math.min(.95, Math.max(.05, d.o.y + y - d.y)); pick = d.id; }
       run({ t: d.light ? 'plot.light' : 'plot.prop', id: d.id, x: n.x, y: n.y, r: n.r }, true); if (d.el) { d.el.style.left = n.x * 100 + '%'; d.el.style.top = n.y * 100 + '%'; } else if (!d.light) { const u = $(`[data-pin="${CSS.escape(d.id)}"] u`); u.style.transform = `rotate(${n.r}deg)`; } beams();
     });
     const up = () => { if (!d) return; const k = d; d = null; if (k.moved || k.r) return; if (k.light) { sel.has(k.id) ? sel.delete(k.id) : sel.add(k.id); pick = sel.has(k.id) ? k.id : null; tab = null; draw(); } else { if (pick === k.id) editProp(k.id); pick = k.id; beams(); } };
-    st.addEventListener('pointerup', up); st.addEventListener('pointercancel', () => { d = null; });
-    new ResizeObserver(() => view === 'plot' && beams()).observe(st);
+    // 손가락 하나를 떼면 남은 하나로 이어서 밀 수 있습니다. 빈 곳을 누르기만 했으면 선택을 풉니다.
+    const lift = (e, ok) => { if (!on.delete(e.pointerId)) return; if (!pan) { if (ok) up(); else d = null; return; } if (on.size) { pan = { ...hold(), moved: true }; return; } const tap = ok && !pan.moved; pan = null; if (tap) { pick = null; sel.clear(); tab = null; draw(); } };
+    st.addEventListener('pointerup', e => lift(e, true)); st.addEventListener('pointercancel', e => lift(e, false));
+    st.addEventListener('wheel', e => { e.preventDefault(); const b = st.getBoundingClientRect(); zoom(Z.k * Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .002)), e.clientX - b.left, e.clientY - b.top); beams(); }, { passive: false });
+    $('#zoom').onclick = e => { const b = e.target.closest('[data-z]'); if (!b) return; zoom({ '-1': Z.k / 1.5, 0: 1, 1: Z.k * 1.5 }[b.dataset.z], st.clientWidth / 2, st.clientHeight / 2); beams(); };
+    new ResizeObserver(() => { if (view === 'plot') { zoom(Z.k, 0, 0); beams(); } }).observe(st);
+    // 화면 전체는 확대되지 않게 합니다. 사파리 계열은 뷰포트 설정을 무시하기도 해서 손짓도 막습니다.
+    for (const g of ['gesturestart', 'gesturechange']) document.addEventListener(g, e => e.preventDefault(), { passive: false });
+    document.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
   }
 
   // ── 씬 ──
@@ -329,7 +349,7 @@
       const m = {}; p.lights.forEach((q, i) => { const v = $('#q-m' + i).value; if (v) m[q.id] = v; });
       const s = $('.view:not([hidden])').getBoundingClientRect(), f = Plan.fit(p, s.width / Math.max(200, s.height - 60)), n = Object.keys(m).length, dull = p.lights.filter(q => m[q.id] && q.mode === 'hsi' && !E.light(m[q.id]).color).length;
       if (!run({ t: 'plan.load', plan: { ...f, lights: f.lights.map(q => ({ ...q, value: Plan.value(q) })) }, map: m, values: !!($('#q-vals') && $('#q-vals').checked) }, true)) return;
-      shape = ''; sel.clear(); pick = null; D.close(); go('plot'); toast(`도면을 불러왔습니다. ${n ? `조명 ${n}대를 연결했고, 씬 화면에 도면 씬이 있습니다.` : '연결한 조명이 없어 배치도만 만들었습니다.'}${dull ? ` 색을 낼 수 없는 ${dull}대는 흰빛으로 넣었습니다.` : ''}`);
+      shape = ''; sel.clear(); pick = null; D.close(); zoom(1, 0, 0); go('plot'); toast(`도면을 불러왔습니다. ${n ? `조명 ${n}대를 연결했고, 씬 화면에 도면 씬이 있습니다.` : '연결한 조명이 없어 배치도만 만들었습니다.'}${dull ? ` 색을 낼 수 없는 ${dull}대는 흰빛으로 넣었습니다.` : ''}`);
     };
   }
   const today = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
@@ -341,7 +361,7 @@
     $('#q-load').onclick = async () => { let s; try { s = JSON.parse($('#q-paste').value); if (s.app !== 'light-remote' || !Array.isArray(s.lights) || !s.networks || !s.networks.sidus || !Array.isArray(s.projects) || s.lights.some(l => !MODELS[l.model])) throw 0; } catch { return toast('조명 리모컨 백업이 아니거나 내용이 잘렸습니다.'); }
       for (const k in s.networks) { s.networks[k].src = LRMesh.Mesh.source(); s.networks[k].seq = 1; } delete s.app; for (const l of Object.values(hub.links)) await l.close(); await start(s); store(); D.close(); toast('백업을 불러왔습니다.'); };
   }
-  const help = () => dialog(`<h2>처음 연결하는 방법</h2><ol class="steps"><li>Sidus Link나 NANLINK에 등록된 조명이면 본체에서 블루투스를 초기화합니다.<br>Aputure · amaran: ${RESET.sidus}<br>Nanlite: ${RESET.nanlite}</li><li>더보기의 "조명 추가"를 누르고 목록에서 고릅니다.</li><li>기종과 이름을 정하고 등록합니다. 10초쯤 걸립니다.</li><li>확인 화면에서 밝기와 색이 맞게 바뀌는지 봅니다.</li></ol><p>처음에는 <b>B7c나 MC Pro 한 대</b>로 시험하세요. 잘 되면 나머지를 등록합니다.</p><p>앱은 조명 한 대에만 직접 연결하고, 나머지는 조명끼리 신호를 이어 줍니다. 멀리 있는 조명이 응답하지 않으면 중간에 등록된 조명을 하나 켜 두세요.</p><h3>빠르게 쓰기</h3><p>조명을 <b>두 번 누르면</b> 그 조명만 고르고, <b>꾹 누르면</b> 편집, 복사, 삭제 메뉴가 나옵니다. 밝기 옆의 − + 는 1%씩 바꾸고, 누르고 있으면 이어서 바뀝니다.</p><p>전체 소등은 빛만 끕니다. 정비하기 전에는 전원 코드를 뽑으세요.</p><div class="act"><button class="go" data-close>닫기</button></div>`);
+  const help = () => dialog(`<h2>처음 연결하는 방법</h2><ol class="steps"><li>Sidus Link나 NANLINK에 등록된 조명이면 본체에서 블루투스를 초기화합니다.<br>Aputure · amaran: ${RESET.sidus}<br>Nanlite: ${RESET.nanlite}</li><li>더보기의 "조명 추가"를 누르고 목록에서 고릅니다.</li><li>기종과 이름을 정하고 등록합니다. 10초쯤 걸립니다.</li><li>확인 화면에서 밝기와 색이 맞게 바뀌는지 봅니다.</li></ol><p>처음에는 <b>B7c나 MC Pro 한 대</b>로 시험하세요. 잘 되면 나머지를 등록합니다.</p><p>앱은 조명 한 대에만 직접 연결하고, 나머지는 조명끼리 신호를 이어 줍니다. 멀리 있는 조명이 응답하지 않으면 중간에 등록된 조명을 하나 켜 두세요.</p><h3>빠르게 쓰기</h3><p>조명을 <b>두 번 누르면</b> 그 조명만 고르고, <b>꾹 누르면</b> 편집, 복사, 삭제 메뉴가 나옵니다. 밝기 옆의 − + 는 1%씩 바꾸고, 누르고 있으면 이어서 바뀝니다.</p><p>OFF는 빛만 끕니다. 정비하기 전에는 전원 코드를 뽑으세요.</p><div class="act"><button class="go" data-close>닫기</button></div>`);
 
   // ── 조작 ──
   const plain = l => COLOR_FX.includes(E.values[l.id].fx) ? { fx: null } : {};
@@ -410,7 +430,7 @@
       if (hit) { e.preventDefault(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); }
     });
   }
-  function shortcuts() { dialog(`<h2>키보드 단축키</h2>${[['스페이스 또는 →', '다음 씬'], ['←', '이전 씬'], ['1 ~ 9', '해당 순서의 씬'], ['↑ ↓', '밝기 1%씩 (Shift와 함께 10%)'], ['B', '전체 소등, 다시 켜기'], ['Esc', '선택 해제'], ['⌘A', '모든 조명 선택'], ['⌘Z', '되돌리기']].map(([a, b]) => `<div class="li"><div>${b}</div><b>${a}</b></div>`).join('')}<div class="act"><button class="go" data-close>닫기</button></div>`); }
+  function shortcuts() { dialog(`<h2>키보드 단축키</h2>${[['스페이스 또는 →', '다음 씬'], ['←', '이전 씬'], ['1 ~ 9', '해당 순서의 씬'], ['↑ ↓', '밝기 1%씩 (Shift와 함께 10%)'], ['B', '전체 OFF, 다시 ON'], ['Esc', '선택 해제'], ['⌘A', '모든 조명 선택'], ['⌘Z', '되돌리기']].map(([a, b]) => `<div class="li"><div>${b}</div><b>${a}</b></div>`).join('')}<div class="act"><button class="go" data-close>닫기</button></div>`); }
   function lock() { const s = $('#shield'), b = s.querySelector('button'); s.hidden = false; let t0 = 0, r; const step = () => { const p = Math.min(1, (now() - t0) / 900); b.style.setProperty('--p', p * 100 + '%'); if (p >= 1) { s.hidden = true; b.style.setProperty('--p', '0%'); BR.haptic('success'); } else r = requestAnimationFrame(step); }; b.onpointerdown = () => { t0 = now(); step(); }; b.onpointerup = b.onpointercancel = b.onpointerleave = () => { cancelAnimationFrame(r); b.style.setProperty('--p', '0%'); }; }
 
   // ── 시작 ──
