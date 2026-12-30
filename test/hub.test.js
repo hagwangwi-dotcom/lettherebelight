@@ -9,9 +9,9 @@ const settle = async (e, w, ms) => { const t = Date.now(); while (Date.now() - t
 (async () => {
   // 1. 새 조명 등록 13종 전부
   { const e = new Engine(), w = new SimBT({ delay: 0, advert: 60 }), hub = new Hub(e, w, { fast: true }), stop = run(hub), steps = []; hub.discover = true;
-    Object.keys(MODELS).forEach(k => w.add('x' + k, k)); await wait(200);
+    const KINDS = Object.keys(MODELS).filter(k => !MODELS[k].more); KINDS.forEach(k => w.add('x' + k, k)); await wait(200); // 나머지 기종은 models.test.js에서
     ok('주변의 새 조명 13대 발견', hub.found().length === 13, hub.found().length); ok('이름으로 Aputure·amaran 기종 자동 인식', hub.found().filter(f => f.model).length === 10 && hub.found().filter(f => f.brand === 'nanlite').length === 3, hub.found());
-    let bad = null; for (const k of Object.keys(MODELS)) { try { await hub.pair('x' + k, k, '', s => steps.push(s)); } catch (x) { bad = [k, x.message]; break; } }
+    let bad = null; for (const k of KINDS) { try { await hub.pair('x' + k, k, '', s => steps.push(s)); } catch (x) { bad = [k, x.message]; break; } }
     ok('13개 기종 모두 등록·설정 완료', !bad && e.lights.length === 13 && e.lights.every(l => l.node.ready) && w.lights.every(l => l.bound), bad);
     ok('등록 후 조명 상태를 읽어 옴(켜진 채 유지)', await (async () => { await wait(1800); return e.lights.every(l => e.values[l.id].on && e.values[l.id].int === 20) && w.lights.every(l => l.s.on && l.s.int === 20); })(), e.values);
     const map = {}; e.lights.forEach((l, i) => { map[l.id] = { on: true, int: 10 + i * 5, ...(l.color && i % 2 ? { mode: 'hsi', hue: i * 20, sat: 70 } : { mode: 'cct', cct: 4300 }) }; }); e.do({ t: 'set', map }, Date.now()); await wait(3500);

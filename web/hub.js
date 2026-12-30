@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const node = typeof module !== 'undefined' && module.exports;
-  const C = node ? require('./crypto.js') : root.LRCrypto, M = node ? require('./mesh.js') : root.LRMesh, { BRANDS, MODELS } = node ? require('./brands.js') : root.LRBrands;
+  const C = node ? require('./crypto.js') : root.LRCrypto, M = node ? require('./mesh.js') : root.LRMesh, { BRANDS, MODELS, match } = node ? require('./brands.js') : root.LRBrands;
   const { Mesh, split, joiner, provision, config, ALL, REPLY } = M, U = C.unhex, H = C.hex;
   const SPEED = { safe: { gap: 60, each: 250 }, normal: { gap: 35, each: 150 }, fast: { gap: 20, each: 90 } };
   const GUESS = { sidus: 'a150c', nanlite: 'pt15x' }, NEW = '새 조명'; // 기종을 고르기 전에 임시로 쓰는 기종과 이름
@@ -199,7 +199,7 @@
     }
     tags(d) { return [d.id, ...(d.key.length >= 32 && !/^(..)\1{15}/.test(d.key) ? ['u' + d.key.slice(0, 32)] : [])]; }
     // 가까운 조명부터. 이름으로 기종을 모르면 전에 고른 기종을 제안합니다.
-    found() { return [...this.seen.values()].sort((a, b) => b.near - a.near || a.no - b.no).map(d => { const model = Object.keys(MODELS).find(k => MODELS[k].find.test(d.name)) || null, old = !model && this.tags(d).map(k => this.engine.known[k]).find(k => MODELS[k]); return { ...d, model: model || old || null, again: !!old }; }).map(d => ({ ...d, brand: d.model ? MODELS[d.model].brand : /nan|pavo/i.test(d.name) ? 'nanlite' : /aputure|amaran|ls |storm|mc|b7c/i.test(d.name) ? 'sidus' : null })); }
+    found() { return [...this.seen.values()].sort((a, b) => b.near - a.near || a.no - b.no).map(d => { const model = match(d.name), old = !model && this.tags(d).map(k => this.engine.known[k]).find(k => MODELS[k]); return { ...d, model: model || old || null, again: !!old }; }).map(d => ({ ...d, brand: d.model ? MODELS[d.model].brand : /nan|pavo/i.test(d.name) ? 'nanlite' : /aputure|amaran|ls |storm|mc|b7c/i.test(d.name) ? 'sidus' : null })); }
 
     // 새 조명 등록. 성공하면 엔진에 넣고 그 조명을 돌려줍니다.
     async pair(id, model, name, onStep, brand) {

@@ -11,7 +11,7 @@
     storm700x: { name: 'STORM 700x', maker: 'Aputure', brand: 'sidus', cct: [2500, 10000], color: true, gm: true, watt: 880, fx: [...A, 'fire', 'candle'], find: /700x/i },
     ls1200d: { name: 'LS 1200d Pro', maker: 'Aputure', brand: 'sidus', cct: null, color: false, gm: false, watt: 1440, fx: A, find: /1200d/i },
     storm1200x: { name: 'STORM 1200x', maker: 'Aputure', brand: 'sidus', cct: [2500, 10000], color: false, gm: true, watt: 1550, fx: [...A, 'fire'], find: /1200x/i },
-    mcpro: { name: 'MC Pro', maker: 'Aputure', brand: 'sidus', cct: [2000, 10000], color: true, gm: true, watt: 10, est: true, battery: true, fx: FULL, find: /mc ?pro/i },
+    mcpro: { name: 'MC Pro', maker: 'Aputure', brand: 'sidus', cct: [2000, 10000], color: true, gm: true, watt: 10, est: true, battery: true, fx: FULL, find: /mc[ _-]?pro/i },
     b7c: { name: 'B7c', maker: 'Aputure', brand: 'sidus', cct: [2000, 10000], color: true, gm: true, watt: 10, est: true, battery: true, fx: K, find: /b7c/i },
     f21c: { name: 'F21c', maker: 'amaran', brand: 'sidus', cct: [2500, 7500], color: true, gm: true, watt: 120, est: true, fx: K, find: /f21c/i },
     a150c: { name: '150c', maker: 'amaran', brand: 'sidus', cct: [2500, 7500], color: true, gm: true, watt: 180, est: true, fx: K, find: /150c/i },
@@ -20,6 +20,170 @@
     pt15xr: { name: 'PavoTube II 15XR', maker: 'Nanlite', brand: 'nanlite', cct: [2700, 12000], color: true, gm: false, watt: 35, battery: true, fx: [], find: /15xr/i },
     pt30x: { name: 'PavoTube II 30X', maker: 'Nanlite', brand: 'nanlite', cct: [2700, 12000], color: true, gm: false, watt: 70, battery: true, fx: [], find: /30x/i }
   };
+  // ── 그 밖의 기종. 같은 블루투스 방식을 쓰지만 기종마다 확인하지는 못했습니다 ──
+  // 이름, 색온도(없으면 단색), 최대 소비전력(추정), 표시: c 컬러, g 그린/마젠타, b 배터리 잔량, 1 밝기 단위 0~100
+  // 내장 효과 번호는 기종마다 다를 수 있어 넣지 않습니다. 효과는 앱이 직접 만듭니다.
+  const add = (maker, brand, list) => { for (const row of list.trim().split('\n')) {
+    const [name, cct, watt, flag = ''] = row.split('|').map(x => x.trim()), key = (maker + name).toLowerCase().replace(/\+/g, 'plus').replace(/[^a-z0-9]/g, ''), parts = name.replace(/^LS /, '').match(/[a-z]+|[0-9]+|[^a-z0-9\s-]+/gi).map(x => x.replace(/[^a-z0-9]/gi, '\\$&'));
+    MODELS[key] = { name, maker, brand, cct: cct ? cct.split('-').map(Number) : null, color: flag.includes('c'), gm: flag.includes('g'), watt: +watt, est: true, fx: [], more: true, ...(flag.includes('b') ? { battery: true } : {}), ...(flag.includes('1') ? { dim100: true } : {}), find: new RegExp('(?:^|[^a-z0-9])' + (/^LS /.test(name) ? '(?:ls[\\s_-]*)?' : '') + parts.join('[\\s_-]*') + '(?![a-z0-9])', 'i') };
+  } };
+  add('Aputure', 'sidus', `
+LS 60d||80
+LS 60x|2700-6500|80
+LS 300d II||350
+LS 300x|2700-6500|350
+LS 600d Pro||720
+LS 600x Pro|2700-6500|720
+LS 600c Pro II|2300-10000|720|cg
+STORM 80c|1800-20000|100|cg
+STORM 400x|2500-10000|520|g
+STORM 1000c|1800-20000|1250|cg
+Electro Storm CS15|1800-20000|1950|cg
+Electro Storm XT26|2500-10000|3200|g
+STORM XT52|2500-10000|6200|g
+Nova P300c|2000-10000|360|cg
+Nova P600c|2000-10000|720|cg
+NOVA II 1x1|1800-20000|650|cg
+NOVA II 2x1|1800-20000|1250|cg
+MC|3200-6500|10|cgb
+MT Pro|2000-10000|10|cgb
+INFINIBAR PB3|2000-10000|20|cgb
+INFINIBAR PB6|2000-10000|40|cgb
+INFINIBAR PB12|2000-10000|80|cgb
+INFINIMAT 1x2|2000-10000|120|cg
+INFINIMAT 1x4|2000-10000|240|cg
+INFINIMAT 2x4|2000-10000|480|cg
+INFINIMAT 4x4|2000-10000|960|cg
+INFINIMAT 8x8|2000-10000|3800|cg`);
+  add('amaran', 'sidus', `
+60d S||80
+60x S|2700-6500|80
+100d||130
+100x|2700-6500|130
+100d S||130
+100x S|2700-6500|130
+200d||250
+200x|2700-6500|250
+200d S||250
+200x S|2700-6500|250
+Ray 60c|2300-10000|75|cg
+Ray 120c|2300-10000|140|cg
+Ray 360c|2300-10000|410|cg
+Ray 660c|2300-10000|750|cg
+Pano 60c|2300-10000|75|cg
+Pano 120c|2300-10000|145|cg
+P60c|2500-7500|78|cg
+P60x|3200-6500|78
+F21x|2700-6500|120
+F22c|2500-7500|240|cg
+F22x|2700-6500|240
+T2c|2500-7500|30|cgb
+T4c|2500-7500|50|cgb
+PT1c|2500-7500|10|cgb
+PT2c|2500-7500|20|cgb
+PT4c|2500-7500|40|cgb
+SM5c|2500-7500|45|cg
+Ace 25c|2300-10000|32|cgb
+Ace 25x|2700-6500|32|b
+Verge|2700-6500|45
+Verge Max|2700-6500|75`);
+  add('Nanlite', 'nanlite', `
+Forza 60B|2700-6500|88
+Forza 60 II||88
+Forza 60B II|2700-6500|88
+Forza 60C|1800-20000|88|c
+Forza 60CR|1800-20000|88|c
+Forza 150||190
+Forza 150B|2700-6500|190
+Forza 200||240
+Forza 300 II||400
+Forza 300B|2700-6500|350
+Forza 300B II|2700-6500|400
+Forza 500 II||600
+Forza 500B II|2700-6500|600
+Forza 720||950
+Forza 720B|2700-6500|950
+FS-60B|2700-6500|75
+FS-150||185
+FS-150B|2700-6500|185
+FS-200||230
+FS-200B|2700-6500|230
+FS-200BD|2700-6500|230
+FS-300||350
+FS-300B|2700-6500|350
+FS-300BD|2700-6500|350
+FS-300C|2700-7500|350|c
+FS-300CD|2700-7500|350|c
+FS-500||550
+FC-60B|2700-6500|78
+FC-120B|2700-6500|145
+FC-120C|2700-7500|145|c
+FC-300B|2700-6500|350
+FC-500B|2700-6500|520
+FC-500C|2700-7500|520|c
+FC-720B|2700-6500|750
+FC-720C|2400-12000|750|c
+FC-1200B|2700-6500|1350
+FC-1200C|2400-12000|1350|c
+Vela 30b|2700-7500|40
+Vela 30c|2400-12000|40|c
+Vela 150b|2700-7500|180
+Vela 150c|2400-12000|180|c
+Vela 300b|2700-7500|350
+Vela 300c|2400-12000|350|c
+Alien 150C|2700-7500|180|c
+Alien 300C|2700-7500|350|c
+PavoTube II 6C|2700-7500|10|c
+PavoTube II 6C-SE|2700-7500|10|c
+PavoTube II 6CP|2700-7500|10|c
+PavoTube II 6X|2700-12000|12|c
+PavoTube II 6XR|2700-12000|12|c
+PavoTube II 15C|2700-7500|25|c
+PavoTube II 30C|2700-7500|50|c
+PavoTube II 60X|2700-12000|140|c
+PavoTube II 30XR|2700-12000|70|c
+PavoTube II 60XR|2700-12000|140|c
+PavoTube T8-7X|2700-7500|45|c
+PavoTube T8-7X SE|2700-7500|45|c
+PavoBulb 10C|2700-7500|12|c
+PavoSlim 60B|2700-6500|75
+PavoSlim 60C|2700-7500|75|c
+PavoSlim 60CL|2700-7500|75|c
+PavoSlim 120B|2700-6500|145
+PavoSlim 120C|2700-7500|145|c
+PavoSlim 240B|2700-6500|280
+PavoSlim 240C|2700-7500|280|c
+PavoSlim 240CL|2700-7500|280|c
+PavoSlim 360C|2700-7500|420|c
+MixPad II 11C|2700-7500|25|c
+MixPad II 27C|2700-7500|45|c
+LitoLite 5C|2700-7500|8|c
+Miro 30c|2700-7500|36|c
+Miro 60c|2700-7500|72|c
+LumiPad 28b|2700-6500|35
+LumiPad 30b|2700-6500|35
+Pico|2700-7500|8|c
+Wand|2700-6500|20|1`);
+  add('Nanlux', 'nanlite', `
+Dyno 650C|2700-20000|800|c
+Dyno 1200C|2700-20000|1450|c
+Evoke 5C|1000-20000|10|c
+Evoke 80C|1000-20000|110|c
+Evoke 150C|1000-20000|190|c
+Evoke 600C|1000-20000|750|c
+Evoke 900C|1800-20000|940|c
+Evoke 1200||1450
+Evoke 1200B|2700-6500|1450
+Evoke 2400B|2700-6500|2700
+Evoke 5000B|2700-6500|5500
+TK-140B|2700-6500|160
+TK-200||230
+TK-280B|2700-6500|310
+TK-450||500`);
+  // 목록에 없는 기종. 이름으로 찾지 않습니다.
+  for (const [brand, maker] of [['sidus', 'Aputure · amaran'], ['nanlite', 'Nanlite']]) for (const [k, name, cct, color] of [['c', '컬러', [2700, 6500], true], ['x', '색온도 조절', [2700, 6500], false], ['d', '단색', null, false]]) MODELS[brand + 'other' + k] = { name: `그 밖의 ${name} 조명`, maker, brand, cct, color, gm: false, watt: 300, est: true, fx: [], more: true, other: true, find: /(?!)/ };
+  // 이름에 가장 길게 들어맞는 기종. '600C'와 'Evoke 600C'처럼 겹치는 이름을 가립니다.
+  function match(text) { let best = null, n = 0; for (const k in MODELS) { const r = MODELS[k].find.exec(text || ''); if (r) { const len = r[0].replace(/[^a-z0-9]/gi, '').length; if (len > n) { n = len; best = k; } } } return best; }
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
   // ── Sidus (Aputure·amaran): 0x26 + 10바이트. 첫 바이트는 나머지의 합 ──
@@ -92,7 +256,7 @@
       const m = o.mode === 'hsi' ? 3 : 2;
       if (sh.mode !== m) return { set: { mode: m, cct: null, hue: null, sat: null, int: null }, msg: nanlite.mode(m) };
       if (sh.int > i) return bright();
-      if (m === 2 && sh.cct !== o.cct) return { set: { cct: o.cct }, msg: nanlite.set(3, o.cct) };
+      if (m === 2 && l.cct && sh.cct !== o.cct) return { set: { cct: o.cct }, msg: nanlite.set(3, o.cct) };
       if (m === 3 && sh.hue !== o.hue) return { set: { hue: o.hue }, msg: nanlite.set(5, o.hue) };
       if (m === 3 && sh.sat !== o.sat) return { set: { sat: o.sat }, msg: nanlite.set(12, o.sat * 256) };
       return sh.int !== i ? bright() : null;
@@ -109,6 +273,6 @@
     }
   };
   const BRANDS = { sidus: { label: 'Aputure · amaran', codec: sidus }, nanlite: { label: 'Nanlite', codec: nanlite } };
-  const api = { MODELS, BRANDS, sidus, nanlite };
+  const api = { MODELS, BRANDS, match, sidus, nanlite };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LRBrands = api;
 })(typeof self !== 'undefined' ? self : this);

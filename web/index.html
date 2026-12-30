@@ -33,7 +33,7 @@ header{display:flex;align-items:center;gap:4px;min-height:68px;padding:calc(10px
 #link{padding:8px 12px 12px 0;min-height:40px;margin:-18px 0 -12px;color:var(--dim);font-size:13px}#link:empty{display:none}#link.bad{color:var(--hot)}
 header .sq{width:44px;padding:0;display:grid;place-items:center;flex:none;background:none;color:var(--dim)}header .sq[aria-pressed=true]{background:var(--hi);color:var(--ink)}header .sq:disabled{opacity:.25}
 #black{width:72px;flex:none;margin-left:6px;padding:0;background:none;color:var(--hot);font-weight:600;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hot) 55%,transparent)}#black[aria-pressed=true]{background:var(--hot);color:#000}
-.act.kinds{display:grid;grid-template-columns:1fr 1fr}.act.kinds button{padding:6px 8px;min-width:0;height:auto;white-space:normal;line-height:1.25}#bar{display:grid;gap:8px;padding:0 var(--sr) 12px var(--sl);font-weight:600}#bar span{flex:1}
+.act.kinds{display:grid;grid-template-columns:1fr 1fr;max-height:40vh;overflow:auto;margin-top:12px}.act.kinds button{padding:6px 8px;min-width:0;height:auto;white-space:normal;line-height:1.25}#bar{display:grid;gap:8px;padding:0 var(--sr) 12px var(--sl);font-weight:600}#bar span{flex:1}
 #bar div{display:flex;align-items:center;gap:8px;flex:1;background:var(--hot);color:#000;border-radius:var(--r);padding:6px 6px 6px 14px;min-height:48px}#bar button{background:#000;color:#fff;border-radius:7px}#bar .new{background:var(--hi);color:var(--ink)}#bar .new small{display:block;font-weight:400}#bar .new button{padding:0 12px;background:none;font-weight:400}#bar .new button:last-child{background:var(--on);color:#000;font-weight:600}body.night #bar .new button:last-child{background:var(--btn);color:var(--ink)}
 
 /* 조명: 칸 전체가 그 조명의 색과 밝기로 빛납니다 */

@@ -6,7 +6,7 @@
   const { cat, be, rd, hex, unhex } = C;
 
   class SimLight {
-    constructor(world, id, model) { this.w = world; this.id = id; this.model = model; this.m = MODELS[model]; this.sidus = this.m.brand === 'sidus'; this.powered = true; this.battery = 80; this.reset(); }
+    constructor(world, id, model) { this.w = world; this.id = id; this.model = model; this.m = MODELS[model]; this.sidus = this.m.brand === 'sidus'; this.dim = world.o.dim100 || !!this.m.dim100; this.powered = true; this.battery = 80; this.reset(); }
     reset() { this.net = null; this.s = { on: true, int: 20, mode: 'cct', cct: 5600, gm: 0, hue: 0, sat: 0, fx: null }; this.app = false; this.bound = false; this.binds = new Set(); this.pv = null; this.got = 0; }
     adopt(net, addr, devKey, ready) { this.addr = addr; this.net = new Mesh({ ...net, src: addr, seq: 1 }); this.net.devKeys.set(addr, unhex(devKey)); this.devKey = devKey; if (!ready) this.net.app = null; this.app = this.bound = !!ready; this.slot = ready ? net.appKey : this.sidus || this.w.o.slot === null ? null : this.w.o.slot || NAN.factoryKey; }
     adv() {
@@ -67,8 +67,8 @@
       } else {
         const p = m.subarray(3), v = rd(p, 4, 2);
         if (p[1] === 0x20 && p[2] === 9) s.mode = p[3] === 3 ? 'hsi' : 'cct';
-        else if (p[1] === 0x20 && p[2] === 1) { if (p[3] === 1) { if (this.w.o.dim100 && v > 100) return; s.int = v / (this.w.o.dim100 ? 1 : 10); s.on = v > 0; } else if (p[3] === 3) { if (s.mode !== 'cct') this.w.errors.push('튜브: 모드와 맞지 않는 색온도 명령'); s.cct = v; } else if (p[3] === 5) { if (s.mode !== 'hsi') this.w.errors.push('튜브: 모드와 맞지 않는 색상 명령'); s.hue = v; } else if (p[3] === 12) s.sat = p[4]; else this.w.errors.push('튜브: 모르는 항목 ' + p[3]); }
-        else if (p[1] === 1 && p[2] === 3) say(cat([0xC1, 0x11, 0x11], [p[0], 2, 0, 0, 1, 1, 4, 3, 1, 0, 0, 0, 0], s.mode === 'hsi' ? cat([7], be(Math.round(s.int * (this.w.o.dim100 ? 1 : 10)), 2), [3, 1], be(s.hue, 2), [s.sat]) : cat([10], be(Math.round(s.int * (this.w.o.dim100 ? 1 : 10)), 2), [2, 2, 0], be(s.cct, 2), [0, 0, 0])));
+        else if (p[1] === 0x20 && p[2] === 1) { if (p[3] === 1) { if (this.dim && v > 100) return; s.int = v / (this.dim ? 1 : 10); s.on = v > 0; } else if (p[3] === 3) { if (s.mode !== 'cct') this.w.errors.push('튜브: 모드와 맞지 않는 색온도 명령'); s.cct = v; } else if (p[3] === 5) { if (s.mode !== 'hsi') this.w.errors.push('튜브: 모드와 맞지 않는 색상 명령'); s.hue = v; } else if (p[3] === 12) s.sat = p[4]; else this.w.errors.push('튜브: 모르는 항목 ' + p[3]); }
+        else if (p[1] === 1 && p[2] === 3) say(cat([0xC1, 0x11, 0x11], [p[0], 2, 0, 0, 1, 1, 4, 3, 1, 0, 0, 0, 0], s.mode === 'hsi' ? cat([7], be(Math.round(s.int * (this.dim ? 1 : 10)), 2), [3, 1], be(s.hue, 2), [s.sat]) : cat([10], be(Math.round(s.int * (this.dim ? 1 : 10)), 2), [2, 2, 0], be(s.cct, 2), [0, 0, 0])));
       }
     }
     raw(v) { const b = new Uint8Array(10); for (let i = 0; i < 10; i++) { b[i] = Number(v & 255n); v >>= 8n; } b[0] = 0; b[0] = b.reduce((a, x) => a + x, 0) & 255; return cat([0x26], b); }

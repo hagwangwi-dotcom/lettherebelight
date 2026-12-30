@@ -57,6 +57,17 @@ Swift Playgrounds는 아이폰에서 쓸 수 없습니다. 둘 중 하나가 필
 
 조명을 두 번 누르면 그 조명만 선택됩니다. 꾹 눌러 "밝기와 색 복사"를 고르면 다른 조명에 붙여넣을 수 있습니다. 밝기 옆의 − + 는 1%씩 바꿉니다.
 
+## 고를 수 있는 기종
+
+- **Aputure** (34): LS 600c Pro, LS 600d, STORM 700x, LS 1200d Pro, STORM 1200x, MC Pro, B7c, LS 60d, LS 60x, LS 300d II, LS 300x, LS 600d Pro, LS 600x Pro, LS 600c Pro II, STORM 80c, STORM 400x, STORM 1000c, Electro Storm CS15, Electro Storm XT26, STORM XT52, Nova P300c, Nova P600c, NOVA II 1x1, NOVA II 2x1, MC, MT Pro, INFINIBAR PB3, INFINIBAR PB6, INFINIBAR PB12, INFINIMAT 1x2, INFINIMAT 1x4, INFINIMAT 2x4, INFINIMAT 4x4, INFINIMAT 8x8
+- **amaran** (34): F21c, 150c, 300c, 60d S, 60x S, 100d, 100x, 100d S, 100x S, 200d, 200x, 200d S, 200x S, Ray 60c, Ray 120c, Ray 360c, Ray 660c, Pano 60c, Pano 120c, P60c, P60x, F21x, F22c, F22x, T2c, T4c, PT1c, PT2c, PT4c, SM5c, Ace 25c, Ace 25x, Verge, Verge Max
+- **Nanlite** (79): PavoTube II 15X, PavoTube II 15XR, PavoTube II 30X, Forza 60B, Forza 60 II, Forza 60B II, Forza 60C, Forza 60CR, Forza 150, Forza 150B, Forza 200, Forza 300 II, Forza 300B, Forza 300B II, Forza 500 II, Forza 500B II, Forza 720, Forza 720B, FS-60B, FS-150, FS-150B, FS-200, FS-200B, FS-200BD, FS-300, FS-300B, FS-300BD, FS-300C, FS-300CD, FS-500, FC-60B, FC-120B, FC-120C, FC-300B, FC-500B, FC-500C, FC-720B, FC-720C, FC-1200B, FC-1200C, Vela 30b, Vela 30c, Vela 150b, Vela 150c, Vela 300b, Vela 300c, Alien 150C, Alien 300C, PavoTube II 6C, PavoTube II 6C-SE, PavoTube II 6CP, PavoTube II 6X, PavoTube II 6XR, PavoTube II 15C, PavoTube II 30C, PavoTube II 60X, PavoTube II 30XR, PavoTube II 60XR, PavoTube T8-7X, PavoTube T8-7X SE, PavoBulb 10C, PavoSlim 60B, PavoSlim 60C, PavoSlim 60CL, PavoSlim 120B, PavoSlim 120C, PavoSlim 240B, PavoSlim 240C, PavoSlim 240CL, PavoSlim 360C, MixPad II 11C, MixPad II 27C, LitoLite 5C, Miro 30c, Miro 60c, LumiPad 28b, LumiPad 30b, Pico, Wand
+- **Nanlux** (15): Dyno 650C, Dyno 1200C, Evoke 5C, Evoke 80C, Evoke 150C, Evoke 600C, Evoke 900C, Evoke 1200, Evoke 1200B, Evoke 2400B, Evoke 5000B, TK-140B, TK-200, TK-280B, TK-450
+
+이 가운데 실제 조명으로 확인한 기종은 거의 없습니다. 같은 블루투스 방식을 쓰는 것으로 알려져 넣은 것이며, 새 기종은 등록한 뒤 켜기, 밝기, 색을 먼저 확인하세요. 목록에 없는 기종은 "그 밖의 조명"에서 컬러, 색온도 조절, 단색 중 하나를 고릅니다.
+
+블루투스가 없어 넣지 않은 것: 리모컨(2.4G)만 되는 옛 기종, PavoTube III 15C·30C(NANLINK 자료에 블루투스 표시가 없음). 이런 조명은 Sidus Link나 NANLINK에서도 휴대폰과 바로 연결되지 않습니다.
+
 ## 연결이 끊길 때
 
 잠깐 끊긴 연결은 앱이 스스로 다시 잇습니다. 다음 경우에는 "연결이 끊기나요?" 알림이 뜨고, "해결 방법"을 누르면 그 경우에 맞는 순서가 나옵니다. 더보기의 "연결이 끊길 때"에서 언제든 볼 수 있고 알림을 끌 수도 있습니다.
@@ -86,7 +97,9 @@ BLOCKING에서 그린 조명 도면을 배치도와 씬으로 가져옵니다.
 - 등록 뒤 버튼을 눌러도 조명이 반응하지 않으면 조명 편집의 "다시 설정"를 누릅니다. 설정이 멈추면 화면에 남는 [단계] 문구를 알려 주면 원인을 찾기 쉽습니다.
 - PavoTube의 그린/마젠타는 값의 형식을 확인하지 못해 뺐습니다. STORM 1200x는 컬러를 지원하지 않는 것으로 처리했습니다.
 - 앱이 직접 만드는 효과와 페이드는 앱을 켜 둔 동안만 움직입니다.
-- 전력 계산에서 LS 600d, MC Pro, B7c, F21c, 150c의 소비전력은 추정값입니다. 제품 라벨을 보고 조명 편집에서 고치세요.
+- Nanlite Wand는 공개 분석에서 컬러를 바꾸지 못했으므로 흰빛만 조작합니다.
+- 나중에 넣은 기종은 내장 효과 대신 앱이 직접 효과를 만들고, Nanlite·Nanlux의 그린/마젠타는 조작하지 않습니다. 색온도 범위도 추정값이 섞여 있습니다.
+- 전력 계산의 소비전력은 대부분 추정값입니다. 제품 라벨을 보고 조명 편집에서 고치세요.
 - 아이폰과 아이패드에서 함께 쓰려면 한쪽에서 백업을 내보내 다른 쪽에서 불러옵니다. 그 뒤 새로 만든 씬과 기록은 자동으로 옮겨지지 않습니다.
 
 ## 고치는 방법
@@ -99,4 +112,4 @@ BLOCKING에서 그린 조명 도면을 배치도와 씬으로 가져옵니다.
 
 화면은 awesome-design-md(MIT)의 Apple 분석 문서에 있는 원칙(물러난 화면 요소, 큰 숫자, 어두운 바탕)을 참고했습니다. Apple이 만들거나 인증한 앱이 아닙니다.
 
-명령 형식은 amaran-mcp·amaran-hacs(MIT), nanlite-reverse-engineering(MIT), nanparty의 문서를 참고해 새로 작성했습니다. 등록 뒤 설정 순서는 OpenClapper와 nicholasmullikin/nanlite의 공개 설명을 참고했습니다.
+명령 형식은 amaran-mcp·amaran-hacs(MIT), nanlite-reverse-engineering(MIT), nanparty의 문서를 참고해 새로 작성했습니다. 등록 뒤 설정 순서는 OpenClapper와 nicholasmullikin/nanlite의 공개 설명을 참고했습니다. Nanlite·Nanlux 기종 이름은 companion-module-nanlite-nanlink의 목록에서, Wand의 밝기 단위는 nanlite-wand-bridge의 실측에서 확인했습니다.

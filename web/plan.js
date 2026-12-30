@@ -1,7 +1,7 @@
 // BLOCKING 도면 코드(BLK1.내용.확인값)를 읽고, 등록한 조명과 짝을 짓습니다. 조명에 명령을 보내지 않습니다.
 (function (root) {
   'use strict';
-  const { MODELS } = typeof module !== 'undefined' && module.exports ? require('./brands.js') : root.LRBrands;
+  const { match: model } = typeof module !== 'undefined' && module.exports ? require('./brands.js') : root.LRBrands;
   const KINDS = ['person', 'camera', 'table', 'window', 'door'];
   const num = (v, a, b, d) => typeof v === 'number' && Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d;
   const text = (v, n) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '';
@@ -72,7 +72,7 @@
     const map = {}, used = new Set(), key = s => s.toLowerCase().replace(/[\s·_-]/g, ''), take = (q, l) => { if (l && !map[q.id] && !used.has(l.id)) { map[q.id] = l.id; used.add(l.id); } };
     for (const q of p.lights) take(q, was && lights.find(l => l.id === was[q.id]));
     for (const q of p.lights) take(q, lights.find(l => !used.has(l.id) && key(l.name) === key(q.name)));
-    for (const q of p.lights) take(q, lights.find(l => !used.has(l.id) && MODELS[l.model].find.test(q.name)));
+    for (const q of p.lights) take(q, lights.find(l => !used.has(l.id) && model(q.name) === l.model));
     return map;
   }
 

@@ -20,7 +20,7 @@ npm ci
 npm test
 ```
 
-- 고친 뒤에는 `npm test`로 확인한다. 묶기부터 하고 암호, 메시, 허브, 촬영일 시뮬레이션, 도면과 BLOCKING 로그인, 연결 끊김 알림, 화면, iOS 연결부, 웹 블루투스 시험을 차례로 돌린다. 6분쯤 걸린다.
+- 고친 뒤에는 `npm test`로 확인한다. 묶기부터 하고 암호, 메시, 허브, 촬영일 시뮬레이션, 기종, 도면과 BLOCKING 로그인, 연결 끊김 알림, 화면, iOS 연결부, 웹 블루투스 시험을 차례로 돌린다. 6분쯤 걸린다.
 - 클라우드에서 브라우저를 찾지 못해 화면 시험이 중단되면 설치된 것을 지정한다: `CHROME=/opt/pw-browsers/chromium npm test`. 중단된 시험은 통과가 아니다.
 - 하나만 돌릴 때도 `npm run build`를 먼저 한다. `native.test.js`는 묶인 결과물을 시험한다.
 - `npm test`에 없는 것: `test/soak.test.js`(75초 넘는 무작위 조작), `test/update/main.swift`(자동 업데이트 판단. 실행법은 파일 첫머리), iOS 빌드. 뒤의 둘은 main에 올라간 뒤 GitHub Actions가 돌린다. Swift를 고쳤는데 여기서 빌드하지 못했으면 그렇게 알린다.
@@ -40,7 +40,7 @@ npm test
 |---|---|
 | `web/engine.js` | 조명 값, 씬, 효과, 기록, 전력. 화면과 통신을 모른다. 조작은 모두 `do({ t: ... })`로 들어온다 |
 | `web/hub.js` | 엔진 값을 조명에 전달. 제조사별 연결, 재전송, 상태 확인, 등록 |
-| `web/brands.js` | 기종 목록(`MODELS`)과 제조사별 명령 |
+| `web/brands.js` | 기종 목록(`MODELS`)과 제조사별 명령. 기종을 늘릴 때는 `add` 표에 한 줄을 넣는다. 기존 키는 저장된 내용이 쓰므로 바꾸거나 지우지 않는다 |
 | `web/mesh.js`, `web/crypto.js` | 블루투스 메시와 암호 |
 | `web/bridge.js` | 실행 환경 구분: iOS 앱(`app`), 웹 블루투스(`web`), 미리보기(`demo`) |
 | `web/plan.js` | BLOCKING 앱의 도면 코드(`BLK1.내용.확인값`)를 읽고 조명과 짝지음. 만드는 쪽은 `blocking` 저장소 `public/index.html`의 `rcPlan`, `rcCode`. 형식을 바꾸면 두 앱을 함께 고친다. 불러오기만으로 조명이 바뀌면 안 된다 |
