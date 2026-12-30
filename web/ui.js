@@ -1,7 +1,7 @@
 // 화면. 값은 엔진이, 통신은 허브가 맡고 여기서는 보여 주고 누르는 일만 합니다.
 (function () {
   'use strict';
-  const { Engine, FX, COLOR_FX, GELS, gel, rgbToHs, sample } = LREngine, { MODELS, BRANDS } = LRBrands, { Hub } = LRHub, { Cloud } = LRCloud, BR = LRBridge, Plan = LRPlan;
+  const { Engine, FX, COLOR_FX, GELS, gel, rgbToHs, sample } = LREngine, { MODELS, BRANDS } = LRBrands, { Hub } = LRHub, { Cloud } = LRCloud, { Care } = LRCare, BR = LRBridge, Plan = LRPlan;
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], now = () => Date.now();
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const IC = { lights: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 1 3.6 10.8c-.7.6-1.1 1.3-1.1 2.2h-5c0-.9-.4-1.6-1.1-2.2A6 6 0 0 1 12 3z"/>', plot: '<path d="M4 4h16v16H4zM4 12h6M14 4v6M14 14v6h-0"/>', scenes: '<path d="M4 6h16M4 12h10M4 18h10M18 11l4 3.5-4 3.5z"/>', log: '<path d="M4 9h16v11H4zM4 9l2-5 15 1.500-1 3.500M10 4.500L8.500 9M15 5L13.500 9"/>', tools: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', undo: '<path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/>', lock: '<path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"/>', power: '<path d="M12 4v8M7 7.500a7 7 0 1 0 10 0"/>', dots: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>', rot: '<path d="M19 12a7 7 0 1 1-2.500-5.400M17 3v4h-4"/>', person: '<circle cx="12" cy="7" r="3.500"/><path d="M5 20c0-4 3-7 7-7s7 3 7 7"/>', camera: '<path d="M3 8h11v9H3zM14 11l6-3v9l-6-3"/>', table: '<path d="M4 7h16v10H4z"/>', window: '<path d="M4 4h16v16H4zM12 4v16M4 12h16"/>', lamp: '<path d="M4 8h9v8H4zM13 9l6-3v12l-6-3"/>', door: '<path d="M5 20V4M5 4a16 16 0 0 1 14 16H5"/>' };
@@ -60,6 +60,36 @@
     if (hub.power === 'off' || hub.power === 'denied') { bad = true; m = hub.power === 'off' ? '블루투스가 꺼져 있음' : '블루투스 권한 필요'; }
     else { const w = Object.entries(hub.links).filter(([, l]) => l.lights.length && l.state !== 'ready' && l.state !== 'pairing').map(([k]) => k === 'sidus' ? 'Aputure' : 'Nanlite'); if (w.length) { m = w.join('·') + ' 연결 중'; const no = manual(); if (no.length) { bad = true; m = no.map(k => k === 'sidus' ? 'Aputure' : 'Nanlite').join('·') + ' 연결하려면 누르기'; } }  const lost = E.lights.filter(l => hub.status(l).s === 'lost').length; if (!w.length && lost) { bad = true; m = `${lost}대 응답 없음`; } else if (!w.length) { const lit = E.lights.filter(l => hub.status(l).s === 'lit').length; if (lit) { bad = true; m = `${lit}대가 아직 켜져 있음`; } } }
     b.textContent = m; b.classList.toggle('bad', bad);
+  }
+  // ── 연결 끊김 알림 ──
+  const MAKER = { sidus: 'Aputure·amaran', nanlite: 'Nanlite' }, REMOTE = { sidus: 'Sidus Link', nanlite: 'NANLINK' };
+  let care = new Care(), careAt = 0, warned = null;
+  const whom = ids => { const n = ids.map(i => E.light(i)).filter(Boolean).map(l => l.name); return n.slice(0, 3).join(', ') + (n.length > 3 ? ` 외 ${n.length - 3}대` : ''); };
+  // 끊긴 모습마다 지금 상황, 해볼 순서, 바로 할 수 있는 버튼
+  function careCase(f) {
+    const web = BR.mode === 'web', app = web ? 'Bluefy' : '조명 리모컨', b = f.brands || Object.keys(MAKER).filter(k => E.lights.some(l => l.brand === k && l.node)), rival = (b.length ? b : Object.keys(REMOTE)).map(k => REMOTE[k]).join(', ');
+    return {
+      bt: f.denied ? ['블루투스 권한이 없습니다', `${app}가 블루투스를 쓸 수 없어 조명을 조작할 수 없습니다.`, ['기기의 설정 앱을 엽니다.', `개인정보 보호 및 보안 → Bluetooth에서 <b>${app}</b>를 켭니다. 목록에 없으면 Swift Playgrounds를 확인하세요.`, '이 앱으로 돌아옵니다. 그래도 안 되면 앱을 완전히 닫았다가 엽니다.']] : ['블루투스가 꺼져 있습니다', '블루투스가 꺼져 조명을 조작할 수 없습니다.', ['제어 센터나 설정 앱에서 블루투스를 켭니다. 비행기 모드를 켰다면 블루투스도 꺼졌을 수 있습니다.', '켜면 자동으로 다시 연결합니다. 10초쯤 기다리세요.', '이미 켜져 있으면 블루투스를 껐다가 다시 켭니다.']],
+      link: ['연결이 끊긴 뒤 다시 붙지 않습니다', `${b.map(k => MAKER[k]).join(', ')} 조명과 연결이 끊겨 다시 찾고 있습니다.`, ['조명 전원이 켜져 있는지 봅니다. 차단기나 배터리도 확인하세요.', '조명 가까이(5미터 안)로 갑니다. 벽, 금속, 사람이 가리면 신호가 약해집니다.', `다른 기기까지 포함해 ${rival} 앱을 완전히 닫습니다. 그 앱이 조명을 붙잡고 있을 수 있습니다.`, ...(web ? ['아래 버튼으로 조명을 다시 고릅니다.'] : []), '조명을 껐다가 10초 뒤에 켭니다.', '그래도 안 되면 기기의 블루투스를 껐다 켭니다.'], web ? b.map(k => [MAKER[k] + ' 조명 고르기', () => { D.close(); reach(k); }]) : [['지금 다시 찾기', () => { for (const l of Object.values(hub.links)) { l.fails = 0; l.retryAt = 0; } D.close(); toast('조명을 다시 찾고 있습니다.'); }]]],
+      often: ['자꾸 끊겼다가 다시 붙습니다', '최근 3분 동안 연결이 여러 번 끊겼습니다. 신호가 약하거나 방해를 받는 상황입니다.', ['조명과 기기 사이의 거리를 줄이고, 가리는 것을 치웁니다.', '등록한 조명 하나를 기기 가까이에 켜 둡니다. 그 조명이 신호를 이어 줍니다.', `${rival} 앱을 쓰는 다른 기기가 있으면 닫습니다.`, '이 앱을 화면에 띄워 둡니다. 다른 앱으로 넘어가거나 화면이 꺼지면 끊길 수 있습니다.', '통신 속도를 "안정 우선"으로 바꾸면 보내는 양이 줄어 덜 끊길 수 있습니다.'], E.settings.speed === 'safe' ? [] : [['안정 우선으로 바꾸기', () => { run({ t: 'settings', v: { speed: 'safe' } }); D.close(); toast('통신 속도를 안정 우선으로 바꿨습니다.'); }]]],
+      lost: ['일부 조명만 응답하지 않습니다', f.ids ? `${whom(f.ids)}에서 응답이 없습니다. 다른 조명은 연결되어 있습니다.` : '연결은 되어 있지만 답하지 않는 조명이 있습니다.', ['그 조명의 전원과 배터리를 확인합니다. 일부러 껐다면 그대로 두면 됩니다.', '멀리 있으면 중간에 등록한 조명을 하나 켜 둡니다. 조명끼리 신호를 이어 줍니다.', '조명을 껐다가 10초 뒤에 켭니다.', '빛은 바뀌는데 응답만 없으면 그대로 써도 됩니다. 화면의 값이 실제와 다를 수 있습니다.', '계속 안 되면 조명을 꾹 눌러 <b>다시 설정</b>을 누릅니다. 조명을 초기화했다면 삭제하고 새로 등록합니다.'], [['조명 관리 열기', () => manage()]]],
+      first: ['처음부터 연결되지 않습니다', '', ['조명 전원을 켜고 2미터 안으로 갑니다.', `${rival} 앱을 완전히 닫습니다.`, ...(web ? ['화면 위의 "연결하려면 누르기"를 누르고 등록한 조명을 고릅니다. Bluefy는 다시 열 때마다 필요할 수 있습니다.'] : ['화면 위에 "연결 중"이 보이면 10초쯤 기다립니다.']), `조명 추가 목록에 없으면 조명의 블루투스를 초기화합니다.<br>Aputure · amaran: ${RESET.sidus}<br>Nanlite: ${RESET.nanlite}`]]
+    }[f.type];
+  }
+  function careHelp(f) {
+    hush(); const step = L => `<ol class="steps">${L.map(x => `<li>${x}</li>`).join('')}</ol>`, c = f && careCase(f);
+    dialog(`<h2 data-shut>연결이 끊기나요?</h2>${c ? `<h3>${esc(c[0])}</h3><p>${esc(c[1])}</p>${step(c[2])}${c[3] && c[3].length ? `<div class="act">${c[3].map(([n], i) => `<button data-x="${i}" ${i ? '' : 'class="go"'}>${esc(n)}</button>`).join('')}</div>` : ''}<h3>다른 경우</h3>` : '<p>지금 모습과 가까운 것을 누르세요.</p>'}${['bt', 'link', 'often', 'lost', 'first'].filter(t => !f || t !== f.type).map(t => { const q = careCase({ type: t }); return `<details><summary>${esc(q[0])}</summary>${step(q[2])}</details>`; }).join('')}<label class="ck"><input type="checkbox" id="q-alert" ${E.settings.alert === false ? '' : 'checked'}>연결이 끊기면 알리기</label>`);
+    for (const b of D.querySelectorAll('[data-x]')) b.onclick = c[3][b.dataset.x][1]; $('#q-alert').onchange = e => run({ t: 'settings', v: { alert: e.target.checked } }, true);
+  }
+  const hush = () => { warned = null; try { $('#care').hidePopover(); } catch {} };
+  // 0.5초마다 살핍니다. 창이 열려 있거나 막대를 끄는 중, 화면을 잠근 동안에는 기다렸다가 알립니다.
+  function watch() {
+    if (now() - careAt < 500) return; careAt = now(); const st = E.lights.map(l => [l.id, hub.status(l).s]);
+    const s = { now: careAt, awake: document.visibilityState === 'visible' && !hub.pairing, power: hub.power, links: Object.entries(hub.links).filter(([, l]) => l.lights.length).map(([brand, l]) => ({ brand, ready: l.state === 'ready' })), lost: st.filter(x => x[1] === 'lost').map(x => x[0]), heard: st.filter(x => x[1] === 'ok' || x[1] === 'lit').map(x => x[0]) };
+    if (!s.links.length) return hush(); const f = care.look(s);
+    if (warned && (care.solved(warned, s) || E.settings.alert === false)) { const back = warned.type !== 'often' && E.settings.alert !== false; hush(); if (back) toast('다시 연결됐습니다.'); }
+    if (!f || E.settings.alert === false || D.open || active || !$('#shield').hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.type !== 'range') return;
+    care.tell(f, careAt); warned = f; $('#care p').textContent = careCase(f)[1]; try { $('#care').showPopover(); } catch {} BR.haptic('medium');
   }
   // 웹에서 사용자가 직접 골라 줘야 연결되는 제조사
   const manual = () => hub.bt.manual ? Object.entries(hub.links).filter(([k, l]) => l.lights.length && l.state === 'idle' && (!hub.bt.known(k).length || l.fails > 2)).map(([k]) => k) : [];
@@ -247,7 +277,7 @@
     const over = E.power().filter(c => c.level === 'over').length, warn = E.power().filter(c => c.level === 'warn').length, row = (k, n, v) => `<button data-do="${k}"><span>${n}</span><small>${v || ''}</small></button>`;
     $('#v-tools').innerHTML = `<h3>조명</h3><div class="list">${row('discover', '조명 추가')}${row('manage', '조명 관리', E.lights.length + '대')}${row('power', '전력', over ? '<b class="danger">용량 초과</b>' : warn ? '<b class="warn">주의</b>' : '여유')}</div>
       <h3>촬영</h3><div class="list">${row('projects', '프로젝트', esc(E.p.name))}${row('ab', 'A/B 비교')}${E.p.takes.length ? row('report', '기록 내보내기') : ''}${row('plan', 'BLOCKING 도면 불러오기', cloud.user ? '로그인됨' : '')}${row('backup', '백업과 기기 옮기기')}</div>
-      <h3>앱</h3><div class="list">${row('lock', '화면 잠금')}${row('night', '암부 화면', E.settings.night ? '켜짐' : '꺼짐')}${row('prefs', '고급 설정')}${innerWidth >= 820 ? row('shortcuts', '키보드 단축키') : ''}${row('help', '처음 연결하는 방법')}${row('version', '버전', news && news.state === 'ready' ? '<b>새 버전 있음</b>' : esc(BUILD))}</div>`;
+      <h3>앱</h3><div class="list">${row('lock', '화면 잠금')}${row('night', '암부 화면', E.settings.night ? '켜짐' : '꺼짐')}${row('prefs', '고급 설정')}${innerWidth >= 820 ? row('shortcuts', '키보드 단축키') : ''}${row('help', '처음 연결하는 방법')}${row('care', '연결이 끊길 때')}${row('version', '버전', news && news.state === 'ready' ? '<b>새 버전 있음</b>' : esc(BUILD))}</div>`;
   }
   function power() {
     dialog(`<h2>전력</h2>` + E.power().map(c => `<div class="circ ${c.level}"><h3><span>${esc(c.name)}</span><button data-c="${esc(c.id)}">편집</button></h3><div class="m"><i style="width:${Math.min(100, c.max / c.cap * 100)}%"></i><em></em></div><p>${c.level === 'over' ? `차단기 용량을 ${kw(c.max - c.cap)} 넘습니다. 조명을 다른 회로로 옮기세요.` : c.level === 'warn' ? '80%를 넘었습니다. 오래 켜 두면 차단기가 내려갈 수 있습니다.' : `80%까지 ${kw(c.safe - c.max)} 여유`}</p><small>최대 ${kw(c.max)} / ${kw(c.cap)} · 조명 ${c.lights.length}대</small></div>`).join('') + `<p>모든 조명을 최대로 켰을 때 기준입니다. 조명의 회로는 조명 관리에서 바꿉니다.</p><div class="act"><button data-x="new">회로 추가</button><button data-close>닫기</button></div>`);
@@ -284,7 +314,7 @@
     closing = null; D.innerHTML = html; closing = onClose || null;
     // 긴 창에서도 닫을 수 있게 제목 줄을 위에 고정합니다. 처음 초점은 닫기가 아니라 원래 첫 항목에 둡니다.
     const h = D.querySelector('h2'), first = D.querySelector('[data-first]') || D.querySelector('input,select,textarea,button'); if (h && D.querySelector('[data-close],h2[data-shut]')) { const bar = document.createElement('div'); bar.className = 'dh'; h.replaceWith(bar); bar.append(h); bar.insertAdjacentHTML('beforeend', `<button type="button" data-close aria-label="닫기">${ic('x')}</button>`); if (first) first.autofocus = true; }
-    if (!D.open) D.showModal(); D.scrollTop = 0; for (const n of D.querySelectorAll('[data-close]')) n.onclick = () => D.close();
+    hush(); if (!D.open) D.showModal(); D.scrollTop = 0; for (const n of D.querySelectorAll('[data-close]')) n.onclick = () => D.close();
   }
   D.addEventListener('close', () => { const f = closing; closing = null; if (f) f(); draw(); }); D.addEventListener('click', e => { if (e.target === D && !D.dataset.hold) D.close(); }); D.addEventListener('cancel', e => { if (D.dataset.hold) e.preventDefault(); });
   const sure = (b, fn, ask) => { const t = b.textContent; b.onclick = () => { if (b.dataset.s) return fn(); b.dataset.s = 1; b.textContent = ask || '한 번 더 누르면 삭제'; setTimeout(() => { delete b.dataset.s; b.textContent = t; }, 3000); }; };
@@ -305,8 +335,8 @@
 
   function manage() {
     const bad = l => +!!STAT[hub.status(l).s], L = [...E.lights].sort((a, b) => bad(b) - bad(a)); // 문제가 있는 조명을 먼저
-    dialog(`<h2 data-shut>조명 관리</h2><div class="act top"><button class="go" data-x="add">조명 추가</button></div>${L.length ? '<p>전구 버튼을 누르면 그 조명만 2초 동안 깜빡입니다.</p>' : ''}${L.map((l, i) => { const s = hub.status(l); return `<div class="li"><div>${esc(l.name)}<small>${esc(l.unsure ? '기종을 고르지 않음' : MODELS[l.model].maker + ' ' + MODELS[l.model].name)}${STAT[s.s] ? ' · ' + STAT[s.s] : ''}${s.battery != null ? ` · 배터리 ${s.battery}%${s.min ? ` (${s.min}분)` : ''}` : ''}</small></div><button class="ico" data-x="find" data-i="${i}" aria-label="${esc(l.name)} 깜빡이기">${ic('lights')}</button><button data-x="edit" data-i="${i}">편집</button></div>`; }).join('') || '<p>등록된 조명이 없습니다.</p>'}`);
-    D.querySelector('[data-x=add]').onclick = discover; for (const b of D.querySelectorAll('[data-i]')) b.onclick = () => b.dataset.x === 'find' ? dark(() => { const was = E.blackout; run({ t: 'identify', id: L[b.dataset.i].id }); if (was) manage(); }) : editLight(L[b.dataset.i].id);
+    dialog(`<h2 data-shut>조명 관리</h2><div class="act top"><button class="go" data-x="add">조명 추가</button></div>${L.length ? '<p>전구 버튼을 누르면 그 조명만 2초 동안 깜빡입니다.</p>' : ''}${L.map((l, i) => { const s = hub.status(l); return `<div class="li"><div>${esc(l.name)}<small>${esc(l.unsure ? '기종을 고르지 않음' : MODELS[l.model].maker + ' ' + MODELS[l.model].name)}${STAT[s.s] ? ' · ' + STAT[s.s] : ''}${s.battery != null ? ` · 배터리 ${s.battery}%${s.min ? ` (${s.min}분)` : ''}` : ''}</small></div><button class="ico" data-x="find" data-i="${i}" aria-label="${esc(l.name)} 깜빡이기">${ic('lights')}</button><button data-x="edit" data-i="${i}">편집</button></div>`; }).join('') || '<p>등록된 조명이 없습니다.</p>'}${L.some(l => hub.status(l).s === 'lost') ? '<div class="act"><button data-x="care">응답 없는 조명 해결 방법</button></div>' : ''}`);
+    D.querySelector('[data-x=add]').onclick = discover; const cb = D.querySelector('[data-x=care]'); if (cb) cb.onclick = () => careHelp({ type: 'lost', ids: E.lights.filter(l => hub.status(l).s === 'lost').map(l => l.id) }); for (const b of D.querySelectorAll('[data-i]')) b.onclick = () => b.dataset.x === 'find' ? dark(() => { const was = E.blackout; run({ t: 'identify', id: L[b.dataset.i].id }); if (was) manage(); }) : editLight(L[b.dataset.i].id);
   }
   function editLight(id, setup) {
     const l = E.light(id), m = MODELS[l.model], tube = l.brand === 'nanlite';
@@ -440,6 +470,7 @@
     rescene: () => { const s = E.p.scenes[E.p.at]; dialog(`<h2>'${esc(s.name)}' 바꾸기</h2><p>저장한 씬을 지금 조명으로 바꿉니다. 이전 내용은 되돌릴 수 없습니다.</p><div class="act"><button class="go" data-x="ok">바꾸기</button><button data-close data-first>취소</button></div>`); D.querySelector('[data-x=ok]').onclick = () => { run({ t: 'scene.save', id: s.id }); D.close(); toast(`'${s.name}'을 지금 조명으로 바꿨습니다.`); }; },
     full: () => run({ t: 'master', v: 100 }), renew, later: () => { skipped = news.next; draw(); toast('더보기의 버전에서 언제든 새로고침할 수 있습니다.'); }, unsolo: () => run({ t: 'solo' }), group: () => sel.size ? form('그룹 만들기', field('q-name', '이름', '그룹 ' + (E.p.groups.length + 1)) + `<p>${picked().map(l => esc(l.name)).join(', ')}</p>`, () => run({ t: 'group.save', name: $('#q-name').value, ids: [...sel] })) : toast('그룹에 넣을 조명을 먼저 선택하세요.'),
     keep: () => { const l = picked().find(x => tab === 'hsi' || E.values[x.id].mode === 'hsi' ? x.color : x.cct); if (l && run({ t: 'color.save', id: l.id }, true)) { panel(); toast('내 색에 저장했습니다. 길게 누르면 지울 수 있습니다.'); } }, photo,
+    care: () => careHelp(warned || care.now), uncare: hush,
     room: () => run({ t: 'plot.room', v: E.p.plot.room.off }),
     place: () => { const u = E.lights.filter(l => !E.p.plot.pos[l.id]); u.forEach((l, i) => run({ t: 'plot.light', id: l.id, x: .12 + .19 * (i % 5), y: .12 + .14 * Math.floor(i / 5), r: 90 }, true)); draw(); },
     scene: () => form('씬 저장', field('q-name', '이름', '씬 ' + (E.p.scenes.length + 1)) + fadeSel(0), () => run({ t: 'scene.save', name: $('#q-name').value, fade: $('#q-fade').value })),
@@ -473,7 +504,7 @@
       else if (d.step) { if (rep.n) rep.n = 0; else nudge(+d.step); }
       else if (b.id === 'pwr') { BR.haptic(); const on = !picked().every(l => E.values[l.id].on); run({ t: 'set', start: true, map: Object.fromEntries([...sel].map(i => [i, { on }])) }); }
       else if (d.tedit) editTake(d.tedit);
-      else if (b.id === 'black') { BR.haptic('heavy'); run({ t: 'blackout', v: !E.blackout }); } else if (b.id === 'undo') run({ t: 'undo' }); else if (b.id === 'clear') { sel.clear(); pick = null; tab = null; draw(); } else if (b.id === 'fold') $('#panel').classList.toggle('mini'); else if (b.id === 'etc') etc(); else if (b.id === 'add') discover(); else if (b.id === 'link') { const no = manual(); no.length ? menu('조명 연결', no.map(k => [BRANDS[k].label + ' 조명 고르기', () => reach(k)])) : manage(); } else if (b.id === 'proj') projects(); else if (b.id === 'map') go(view === 'plot' ? 'lights' : 'plot');
+      else if (b.id === 'black') { BR.haptic('heavy'); run({ t: 'blackout', v: !E.blackout }); } else if (b.id === 'undo') run({ t: 'undo' }); else if (b.id === 'clear') { sel.clear(); pick = null; tab = null; draw(); } else if (b.id === 'fold') $('#panel').classList.toggle('mini'); else if (b.id === 'etc') etc(); else if (b.id === 'add') discover(); else if (b.id === 'link') { const no = manual(); no.length ? menu('조명 연결', no.map(k => [BRANDS[k].label + ' 조명 고르기', () => reach(k)])) : care.now && care.now.type !== 'lost' ? careHelp(care.now) : manage(); } else if (b.id === 'proj') projects(); else if (b.id === 'map') go(view === 'plot' ? 'lights' : 'plot');
     });
   }
   // 아이패드 키보드: 스페이스 다음 씬, ← 이전 씬, ↑↓ 밝기, B 전체 OFF, 1~9 씬, Esc 선택 해제, ⌘Z 되돌리기, ⌘A 전체 선택
@@ -497,8 +528,8 @@
   let loop; async function start(s) {
     clearInterval(loop); E = new Engine(s); const nets = (s && s.networks) || {}; let bt = BR.bt;
     if (!BR.real) { for (const k in BRANDS) if (!nets[k]) nets[k] = LRMesh.Mesh.create(); bt = LRSim.stage(E, nets, { delay: 0, advert: 700 }); window.LRWorld = bt; ['b7c', 'pt15x'].forEach((m, i) => bt.add('new' + i, m)); }
-    hub = new Hub(E, bt, { networks: nets, onSave: later, fast: !BR.real, onChange: v => { if (v) { later(); if (!active) draw(); else paint(); } else { links(); paint(); } } }); window.LRApp = { E, hub }; shape = '';
-    loop = setInterval(async () => { try { const f = E.frame(now()); out = f; await hub.tick(); if (E.animating && now() - last > 66) { last = now(); paint(); } } catch (e) { console.error(e); } }, 25); out = E.frame(now()); draw();
+    hub = new Hub(E, bt, { networks: nets, onSave: later, fast: !BR.real, onChange: v => { if (v) { later(); if (!active) draw(); else paint(); } else { links(); paint(); } } }); window.LRApp = { E, hub }; shape = ''; care = new Care(); hush();
+    loop = setInterval(async () => { try { const f = E.frame(now()); out = f; await hub.tick(); watch(); if (E.animating && now() - last > 66) { last = now(); paint(); } } catch (e) { console.error(e); } }, 25); out = E.frame(now()); draw();
   }
   $('#undo').innerHTML = ic('undo'); $('#zoom [data-z="-1"]').innerHTML = ic('zout'); $('#zoom [data-z="1"]').innerHTML = ic('zin'); $('#map').innerHTML = ic('plot'); $('#etc').innerHTML = ic('more'); $('#pwr').innerHTML = ic('power'); $('#clear').innerHTML = ic('x'); $('#nav').innerHTML = [['lights', '조명'], ['scenes', '씬'], ['log', '기록'], ['tools', '더보기']].map(([k, n]) => `<button data-v="${k}">${ic(k === 'tools' ? 'more' : k)}<span>${n}</span></button>`).join('');
   if (innerHeight < 700 && innerWidth < 820) $('#panel').classList.add('mini');

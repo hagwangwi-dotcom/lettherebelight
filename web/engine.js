@@ -21,7 +21,7 @@
       this.projects = s.projects && s.projects.length ? s.projects : [project('새 프로젝트')];
       this.cur = this.projects.some(p => p.id === s.cur) ? s.cur : this.projects[0].id;
       this.palette = s.palette || []; this.circuits = s.circuits || [{ id: 'c1', name: '회로 1', amp: 16 }];
-      this.settings = Object.assign({ speed: 'normal', builtinFx: true, volt: 220, night: false }, s.settings);
+      this.settings = Object.assign({ speed: 'normal', builtinFx: true, volt: 220, night: false, alert: true }, s.settings);
       this.solo = null; this.ab = {}; this.undo = []; this.fades = {}; this.ident = {};
       for (const l of this.lights) this.values[l.id] = Object.assign(base(), this.values[l.id]);
     }
