@@ -1,7 +1,7 @@
 // 화면. 값은 엔진이, 통신은 허브가 맡고 여기서는 보여 주고 누르는 일만 합니다.
 (function () {
   'use strict';
-  const { Engine, FX, COLOR_FX, GELS, gel, rgbToHs, sample } = LREngine, { MODELS, BRANDS } = LRBrands, { Hub } = LRHub, BR = LRBridge, Plan = LRPlan;
+  const { Engine, FX, COLOR_FX, GELS, gel, rgbToHs, sample } = LREngine, { MODELS, BRANDS } = LRBrands, { Hub } = LRHub, { Cloud } = LRCloud, BR = LRBridge, Plan = LRPlan;
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], now = () => Date.now();
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const IC = { lights: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 1 3.6 10.8c-.7.6-1.1 1.3-1.1 2.2h-5c0-.9-.4-1.6-1.1-2.2A6 6 0 0 1 12 3z"/>', plot: '<path d="M4 4h16v16H4zM4 12h6M14 4v6M14 14v6h-0"/>', scenes: '<path d="M4 6h16M4 12h10M4 18h10M18 11l4 3.5-4 3.5z"/>', log: '<path d="M4 9h16v11H4zM4 9l2-5 15 1.500-1 3.500M10 4.500L8.500 9M15 5L13.500 9"/>', tools: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', undo: '<path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/>', lock: '<path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"/>', power: '<path d="M12 4v8M7 7.500a7 7 0 1 0 10 0"/>', dots: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>', rot: '<path d="M19 12a7 7 0 1 1-2.500-5.400M17 3v4h-4"/>', person: '<circle cx="12" cy="7" r="3.500"/><path d="M5 20c0-4 3-7 7-7s7 3 7 7"/>', camera: '<path d="M3 8h11v9H3zM14 11l6-3v9l-6-3"/>', table: '<path d="M4 7h16v10H4z"/>', window: '<path d="M4 4h16v16H4zM12 4v16M4 12h16"/>', lamp: '<path d="M4 8h9v8H4zM13 9l6-3v12l-6-3"/>', door: '<path d="M5 20V4M5 4a16 16 0 0 1 14 16H5"/>' };
@@ -9,10 +9,11 @@
   IC.zin = '<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L20 20M10.500 7.500v6M7.500 10.500h6"/>'; IC.zout = '<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L20 20M7.500 10.500h6"/>';
   IC.x = '<path d="M6 6l12 12M18 6L6 18"/>'; IC.more = '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'; IC.prev = '<path d="M15 5l-7 7 7 7"/>';
   const PROPS = { person: '인물', camera: '카메라', table: '가구', window: '창문', door: '문', lamp: '연결 안 한 조명' };
+  const cloud = new Cloud({ onChange: () => { if (E) store(); } });
   let E, hub, out = {}, view = 'lights', sel = new Set(), tab = null, ratio = false, active = null, dirty = false, saveT, toastT, shape = '', pick = null, last = 0, gelOn = false, okTake = false, many = false, copied = null, tapped = {}, told = false; // many: 여러 조명을 골라 관리하는 중, copied: 복사한 밝기와 색
 
   const toast = m => { const t = $('#toast'); t.textContent = m; try { t.hidePopover(); } catch {} t.showPopover(); clearTimeout(toastT); toastT = setTimeout(() => t.hidePopover(), 3200); };
-  const store = () => { clearTimeout(saveT); saveT = null; dirty = false; return BR.save(JSON.stringify({ ...E.save(), networks: hub ? hub.nets : null })).catch(() => toast('저장하지 못했습니다. 기기 저장 공간을 확인하세요.')); };
+  const store = () => { clearTimeout(saveT); saveT = null; dirty = false; return BR.save(JSON.stringify({ ...E.save(), networks: hub ? hub.nets : null, account: cloud.save() })).catch(() => toast('저장하지 못했습니다. 기기 저장 공간을 확인하세요.')); };
   const later = () => { dirty = true; if (!saveT) saveT = setTimeout(store, 500); };
   const run = (c, quiet) => { try { E.do(c, now()); later(); if (!quiet) draw(); return true; } catch (e) { toast(e.message); return false; } };
   const picked = () => E.lights.filter(l => sel.has(l.id));
@@ -235,7 +236,7 @@
   function drawTools() {
     const over = E.power().filter(c => c.level === 'over').length, warn = E.power().filter(c => c.level === 'warn').length, row = (k, n, v) => `<button data-do="${k}"><span>${n}</span><small>${v || ''}</small></button>`;
     $('#v-tools').innerHTML = `<h3>조명</h3><div class="list">${row('discover', '조명 추가')}${row('manage', '조명 관리', E.lights.length + '대')}${row('power', '전력', over ? '<b class="danger">용량 초과</b>' : warn ? '<b class="warn">주의</b>' : '여유')}</div>
-      <h3>촬영</h3><div class="list">${row('projects', '프로젝트', esc(E.p.name))}${row('ab', 'A/B 비교')}${E.p.takes.length ? row('report', '기록 내보내기') : ''}${row('plan', 'BLOCKING 도면 불러오기')}${row('backup', '백업과 기기 옮기기')}</div>
+      <h3>촬영</h3><div class="list">${row('projects', '프로젝트', esc(E.p.name))}${row('ab', 'A/B 비교')}${E.p.takes.length ? row('report', '기록 내보내기') : ''}${row('plan', 'BLOCKING 도면 불러오기', cloud.user ? '로그인됨' : '')}${row('backup', '백업과 기기 옮기기')}</div>
       <h3>앱</h3><div class="list">${row('lock', '화면 잠금')}${row('night', '암부 화면', E.settings.night ? '켜짐' : '꺼짐')}${row('prefs', '고급 설정')}${innerWidth >= 820 ? row('shortcuts', '키보드 단축키') : ''}${row('help', '처음 연결하는 방법')}${row('version', '버전', news && news.state === 'ready' ? '<b>새 버전 있음</b>' : esc(BUILD))}</div>`;
   }
   function power() {
@@ -355,9 +356,39 @@
     for (const b of D.querySelectorAll('[data-e]')) b.onclick = () => { const p = E.projects[b.dataset.e]; form('프로젝트 편집', field('q-name', '이름', p.name), () => run({ t: 'project.edit', id: p.id, name: $('#q-name').value }), '<div class="act"><button data-x="del" class="danger">프로젝트 삭제</button></div><p>삭제하면 이 프로젝트의 씬과 기록도 함께 사라집니다.</p>'); sure(D.querySelector('[data-x=del]'), () => { if (run({ t: 'project.del', id: p.id })) { shape = ''; D.close(); } }); };
     $('#q-new').onclick = () => form('새 프로젝트', field('q-name', '이름', '', 'placeholder="작품 이름"'), () => { shape = ''; return run({ t: 'project.add', name: $('#q-name').value }); });
   }
-  // BLOCKING 도면 불러오기: 코드 붙여넣기 → 조명 짝짓기. 배치도와 씬만 만들고 조명은 바꾸지 않습니다.
-  function loadPlan() {
-    dialog(`<h2>BLOCKING 도면 불러오기</h2><p>BLOCKING 도면에서 <b>리모컨</b>을 눌러 복사한 코드를 붙여넣으세요. 배치도와 씬이 만들어지고, <b>지금 켜진 조명은 바뀌지 않습니다.</b></p><div class="f"><label for="q-plan">도면 코드</label><textarea id="q-plan" rows="6" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></div><div class="act"><button class="go" id="q-next">다음</button><button data-close>닫기</button></div>`);
+  // BLOCKING 도면 불러오기: 로그인해서 고르거나 코드 붙여넣기 → 조명 짝짓기. 배치도와 씬만 만들고 조명은 바꾸지 않습니다.
+  const loadPlan = () => cloud.user ? planProjects() : planLogin();
+  function planLogin(why) {
+    dialog(`<h2 data-shut>BLOCKING 도면 불러오기</h2><p>BLOCKING 계정으로 로그인하면 내 프로젝트의 도면을 골라 불러옵니다. <b>지금 켜진 조명은 바뀌지 않습니다.</b></p><form><div class="f"><label for="q-mail">이메일</label><input id="q-mail" type="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required></div><div class="f"><label for="q-pw">비밀번호</label><input id="q-pw" type="password" autocomplete="current-password" required></div><p id="q-step" role="status">${esc(why)}</p><div class="act"><button class="go">로그인</button></div></form><section><h3>구글로 가입했거나 비밀번호를 잊었을 때</h3><p>위에 이메일을 적고 누르면 비밀번호를 만드는 메일이 갑니다. 구글 로그인도 그대로 쓸 수 있습니다.</p><div class="act"><button data-x="reset">비밀번호 메일 받기</button></div></section><section><h3>로그인하지 않을 때</h3><p>BLOCKING 도면에서 복사한 코드를 붙여넣습니다.</p><div class="act"><button data-x="code">코드로 불러오기</button></div></section>`);
+    const s = $('#q-step'), go = D.querySelector('.go'), re = D.querySelector('[data-x=reset]'), busy = v => { go.disabled = re.disabled = v; }; D.querySelector('[data-x=code]').onclick = planCode;
+    D.querySelector('form').onsubmit = async e => { e.preventDefault(); busy(true); s.textContent = '로그인하는 중입니다…'; try { await cloud.login($('#q-mail').value, $('#q-pw').value); if (D.open && s.isConnected) planProjects(); else toast('BLOCKING에 로그인했습니다.'); } catch (x) { s.textContent = x.message; busy(false); } };
+    re.onclick = async () => { const m = $('#q-mail'); if (!m.value.trim() || !m.checkValidity()) { s.textContent = '이메일 주소를 먼저 적으세요.'; return m.focus(); } busy(true); s.textContent = '메일을 보내는 중입니다…'; try { await cloud.reset(m.value); s.textContent = `가입된 주소라면 ${m.value.trim()}(으)로 메일이 갑니다. 메일에서 비밀번호를 만든 뒤 여기서 로그인하세요. 안 보이면 스팸함을 확인하세요.`; } catch (x) { s.textContent = x.message; } busy(false); s.scrollIntoView({ block: 'nearest' }); };
+  }
+  // 받는 동안 창을 닫거나 다른 창으로 넘어가면 결과를 버립니다.
+  async function planGet(title, work, show, retry) {
+    dialog(`<h2 data-shut>${esc(title)}</h2><p id="q-step" role="status">불러오는 중입니다…</p>`); const s = $('#q-step'), here = () => D.open && s.isConnected;
+    try { const r = await work(); if (here()) show(r); } catch (e) { if (!here()) return; if (e.out) return planLogin(e.message); s.textContent = e.message; s.insertAdjacentHTML('afterend', '<div class="act"><button class="go" data-x="again">다시 시도</button><button data-x="code">코드로 불러오기</button></div>'); D.querySelector('[data-x=again]').onclick = retry; D.querySelector('[data-x=code]').onclick = planCode; }
+  }
+  const planList = (items, pick) => { for (const b of D.querySelectorAll('.list [data-i]')) b.onclick = () => pick(items[b.dataset.i]); };
+  const planRow = (n, v, i) => `<button data-i="${i}"><span>${esc(n)}</span><small>${esc(v)}</small></button>`;
+  function planProjects() {
+    planGet('BLOCKING 프로젝트', () => cloud.projects(), P => {
+      dialog(`<h2 data-shut>BLOCKING 프로젝트</h2>${P.length ? `<div class="list">${P.map((p, i) => planRow(p.name, { ad: '광고', plan: '도면' }[p.type] || '영화', i)).join('')}</div>` : '<p>이 계정에는 프로젝트가 없습니다. BLOCKING에서 프로젝트를 만들거나 초대를 받으세요.</p>'}<section><h3>계정</h3><p>${esc(cloud.user.email)}</p><div class="act"><button data-x="code">코드로 불러오기</button><button data-x="out">로그아웃</button></div></section>`);
+      planList(P, planScenes); D.querySelector('[data-x=code]').onclick = planCode; D.querySelector('[data-x=out]').onclick = () => { cloud.logout(); planLogin('로그아웃했습니다.'); };
+    }, planProjects);
+  }
+  function planScenes(p) {
+    planGet(p.name, () => cloud.scenes(p), S => {
+      if (p.type === 'plan' && S.length) return planOpen(p, S[0], planProjects);
+      dialog(`<h2 data-shut>${esc(p.name)}</h2>${S.length ? `<div class="list">${S.map((s, i) => planRow((s.no ? s.no + '. ' : '') + s.name, s.loc, i)).join('')}</div>` : '<p>이 프로젝트에는 아직 도면이 없습니다.</p>'}<div class="act"><button data-x="back">다른 프로젝트</button></div>`);
+      planList(S, s => planOpen(p, s, () => planScenes(p))); D.querySelector('[data-x=back]').onclick = planProjects;
+    }, () => planScenes(p));
+  }
+  function planOpen(p, s, back) {
+    planGet(s.name, () => cloud.plan(p, s), raw => { let q; try { q = Plan.from(raw); } catch (e) { $('#q-step').textContent = e.message; $('#q-step').insertAdjacentHTML('afterend', '<div class="act"><button data-x="back">다른 도면 고르기</button></div>'); D.querySelector('[data-x=back]').onclick = back; return; } pairPlan(q); }, () => planOpen(p, s, back));
+  }
+  function planCode() {
+    dialog(`<h2>코드로 불러오기</h2><p>BLOCKING 도면에서 <b>리모컨</b>을 눌러 복사한 코드를 붙여넣으세요. 배치도와 씬이 만들어지고, <b>지금 켜진 조명은 바뀌지 않습니다.</b></p><div class="f"><label for="q-plan">도면 코드</label><textarea id="q-plan" rows="6" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></div><div class="act"><button class="go" id="q-next">다음</button><button data-close>닫기</button></div>`);
     $('#q-next').onclick = () => { try { pairPlan(Plan.read($('#q-plan').value)); } catch (e) { toast(e.message); } };
   }
   function pairPlan(p) {
@@ -461,7 +492,7 @@
   $('#undo').innerHTML = ic('undo'); $('#zoom [data-z="-1"]').innerHTML = ic('zout'); $('#zoom [data-z="1"]').innerHTML = ic('zin'); $('#map').innerHTML = ic('plot'); $('#etc').innerHTML = ic('more'); $('#pwr').innerHTML = ic('power'); $('#clear').innerHTML = ic('x'); $('#nav').innerHTML = [['lights', '조명'], ['scenes', '씬'], ['log', '기록'], ['tools', '더보기']].map(([k, n]) => `<button data-v="${k}">${ic(k === 'tools' ? 'more' : k)}<span>${n}</span></button>`).join('');
   if (innerHeight < 700 && innerWidth < 820) $('#panel').classList.add('mini');
   sliders(); keys(); clicks(); plotEvents(); addEventListener('resize', () => E && (panel(), paint())); for (const v of ['pagehide', 'visibilitychange']) addEventListener(v, () => { if (dirty) store(); }); BR.on('update', heard); document.addEventListener('visibilitychange', lookout); setInterval(lookout, 60000); BR.on('background', () => { if (dirty) store(); });
-  BR.load().then(s => start(s || (BR.real ? null : sample()))).then(() => { if (!BR.real && E.light('n1')) { sel = new Set(['n1', 'n2'].filter(i => E.light(i))); draw(); } BR.ready(); setTimeout(lookout, 3000); }).catch(e => {
+  BR.load().then(s => { cloud.restore(s && s.account); return start(s || (BR.real ? null : sample())); }).then(() => { if (!BR.real && E.light('n1')) { sel = new Set(['n1', 'n2'].filter(i => E.light(i))); draw(); } BR.ready(); setTimeout(lookout, 3000); }).catch(e => {
     // 저장 내용을 읽지 못했을 때 빈 상태로 시작하면 조명 키를 덮어쓰므로 멈추고 알립니다.
     D.dataset.hold = 1; D.innerHTML = '<h2>저장된 내용을 열 수 없습니다</h2><p>조명 키를 지키기 위해 아무것도 바꾸지 않았습니다. 앱을 완전히 닫았다가 다시 열어 보세요.</p><p id="q-why"></p>'; $('#q-why').textContent = e.message; D.showModal();
   });

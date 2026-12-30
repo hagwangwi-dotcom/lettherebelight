@@ -1,0 +1,25 @@
+// 시험용 BLOCKING 서버. Firebase의 로그인과 Firestore 응답 모양을 흉내 냅니다.
+module.exports = () => {
+  const enc = v => v === null ? { nullValue: null } : typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: '' + v } : { doubleValue: v }) : Array.isArray(v) ? { arrayValue: { values: v.map(enc) } } : { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)])) } };
+  const doc = (path, o) => ({ name: 'projects/x/databases/(default)/documents/' + path, fields: enc(o).mapValue.fields });
+  const PJ = { p1: { name: '단편 막차' }, p2: { name: '광고 <b>촬영</b>', type: 'plan' }, p3: { name: '지우는 중', deleting: true } };
+  const COL = {
+    'projects/p1/scenes': [['s2', { name: '복도', order: 2 }], ['s1', { name: '거실', order: 1, info: { no: '12', loc: '세트 A' } }], ['sd', { name: '지움', order: 0, del: 1 }], ['lo', { name: '로케', loc: true, locName: '세트 a' }]],
+    'projects/p1/scenes/s1/items': [['l1', { type: 'light', x: 0, y: 100, rot: 20, label: '창문 키', lt: { m: 'CCT', k: '5600K', d: 70 } }], ['a1', { type: 'person', x: 200, y: 120, label: '지우' }], ['c1', { type: 'cam', x: 210, y: 300, rot: -90, label: 'A캠' }], ['l2', { type: 'light', x: 400.5, y: 80, rot: 150, label: '배경 벽', lt: { m: 'HSI', h: 218, s: 78, d: 45 } }]],
+    'projects/p1/scenes/s1/walls': [['w1', { x1: 0, y1: 0, x2: 420, y2: 0 }]], 'projects/p1/scenes/lo/items': [['t1', { type: 'sofa', x: 260, y: 200, label: '소파' }]], 'projects/p1/scenes/lo/walls': [],
+    'projects/p1/scenes/s2/items': [['x1', { type: 'chair', x: 1, y: 1 }]], 'projects/p1/scenes/s2/walls': [], 'projects/p2/scenes': [['q1', { name: '도면', order: 1 }], ['q2', { name: '둘', order: 2 }]], 'projects/p2/scenes/q1/items': [['l9', { type: 'light', x: 5, y: 5, label: 'Key' }]], 'projects/p2/scenes/q1/walls': []
+  };
+  const s = { log: [], down: false, id: 1, refresh: 'r1', expire() { s.id++; }, revoke() { s.id++; s.refresh = 'gone'; } }, err = (status, message, st) => [status, { error: { code: status, message, status: st } }];
+  s.answer = (url, method, headers, body) => {
+    s.log.push({ url, method });
+    if (/signInWithPassword/.test(url)) { const b = JSON.parse(body); return b.password === 'right' ? [200, { localId: 'u1', email: b.email, idToken: 'id' + s.id, refreshToken: s.refresh, expiresIn: '3600' }] : err(400, 'INVALID_LOGIN_CREDENTIALS'); }
+    if (/sendOobCode/.test(url)) return JSON.parse(body).email.startsWith('none') ? err(400, 'EMAIL_NOT_FOUND') : [200, { email: 'x' }];
+    if (/\/token/.test(url)) return new URLSearchParams(body).get('refresh_token') === s.refresh ? [200, { id_token: 'id' + s.id, refresh_token: s.refresh, expires_in: '3600' }] : err(400, 'INVALID_REFRESH_TOKEN');
+    if (headers.authorization !== 'Bearer id' + s.id) return err(401, 'Missing or invalid authentication.', 'UNAUTHENTICATED');
+    if (/:runQuery$/.test(url)) return [200, [...Object.entries(PJ).map(([id, o]) => ({ document: doc('projects/' + id, o) })), { readTime: 'x' }]];
+    const u = new URL(url), path = decodeURIComponent(u.pathname.split('/documents/')[1]), all = COL[path], from = +u.searchParams.get('pageToken') || 0; if (!all) return err(403, 'Missing or insufficient permissions.', 'PERMISSION_DENIED');
+    return [200, { documents: all.slice(from, from + 3).map(([id, o]) => doc(path + '/' + id, o)), ...(from + 3 < all.length ? { nextPageToken: '' + (from + 3) } : {}) }];
+  };
+  s.fetch = async (url, o = {}) => { if (s.down) throw new TypeError('Failed to fetch'); const [status, j] = s.answer(url, o.method || 'GET', o.headers || {}, o.body); return { ok: status < 400, status, json: async () => j }; };
+  return s;
+};
