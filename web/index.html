@@ -2,10 +2,10 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="18">
+<meta name="build" content="19">
 <title>촬영장 조명 리모컨</title>
 <meta name="claude:search" content="아이폰과 아이패드용 촬영장 조명 리모컨. 조명을 골라 밝기, 색온도, 컬러, 효과를 바꾸고, 배치도와 씬 큐, 테이크별 조명 기록, 회로 전력 계산을 한곳에서 쓴다. 어두운 화면에 조명이 실제 빛 색으로 켜진다. 라이팅 콘솔, lighting remote, light plot.">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <style>
 /* 조명의 빛이 곧 화면: 색은 조명에서만 나오고, 나머지는 검정과 상아색, 가는 선으로만 그립니다 */
@@ -14,6 +14,7 @@
 body.night{--up:#120505;--hi:#220b0b;--line:#3a1614;--ink:#e0594d;--dim:#c0564a;--on:#e0594d;--btn:#331311;--trk:#2a0e0d;--hot:#e0594d;--warn:#e0594d;--glow:.45}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
+html{touch-action:pan-x pan-y}
 body{margin:0;word-break:keep-all;overflow-wrap:anywhere;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,"SF Pro Text","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;display:grid;grid-template:auto minmax(0,1fr) auto auto/minmax(0,1fr);letter-spacing:-.015em;overflow:hidden;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;font-variant-numeric:tabular-nums;user-select:none;-webkit-user-select:none}
 button,input,select,textarea{font:inherit;color:inherit}
 button{min-height:44px;border:0;background:var(--hi);border-radius:var(--r);padding:0 16px;letter-spacing:inherit;transition:background .2s,opacity .2s;cursor:pointer;white-space:nowrap;touch-action:manipulation}
@@ -59,7 +60,9 @@ body.black #stage{opacity:.4}body.black .tile:not(.bad){background:#0a0b0c}body.
 
 /* 배치도: 바닥 모눈 위의 빛 */
 #v-plot{padding:0;display:flex;flex-direction:column}#plotbar{padding:0 var(--sr) 12px var(--sl);flex:none}#plotbar button{background:var(--up);font-size:15px}
-#stage{flex:1;position:relative;overflow:hidden;touch-action:none;background:repeating-linear-gradient(0deg,#ffffff0b 0 1px,transparent 1px 40px),repeating-linear-gradient(90deg,#ffffff0b 0 1px,transparent 1px 40px),#060607}
+#stage{flex:1;position:relative;overflow:hidden;touch-action:none;background:linear-gradient(#ffffff0b 1px,transparent 1px) var(--x,0) var(--y,0)/calc(40px*var(--z,1)) calc(40px*var(--z,1)),linear-gradient(90deg,#ffffff0b 1px,transparent 1px) var(--x,0) var(--y,0)/calc(40px*var(--z,1)) calc(40px*var(--z,1)),#060607}
+#pins{position:absolute;left:var(--x,0);top:var(--y,0);width:calc(100%*var(--z,1));height:calc(100%*var(--z,1))}
+#zoom{position:absolute;right:12px;bottom:12px;display:flex;gap:1px;border-radius:var(--r);overflow:hidden}#zoom button{border-radius:0;min-width:48px;padding:0 10px;font-size:15px}#zoom button:disabled{display:none}
 #beams{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:var(--glow)}
 .pin{position:absolute;transform:translate(-50%,-17px);display:grid;justify-items:center;gap:4px;background:none;padding:4px;min-width:52px;touch-action:none;font-size:12px;font-weight:500;line-height:1.1;text-shadow:0 0 4px #000,0 0 4px #000}
 .pin u{width:22px;height:22px;margin:2px;border-radius:50%;background:var(--c,#292b2f);border:2px solid #000;box-shadow:0 0 0 1px #8b8d92;text-decoration:none}.pin[aria-pressed=true] u{box-shadow:0 0 0 3px var(--on)}
@@ -160,12 +163,12 @@ body.night .go{background:var(--hi);color:var(--ink);box-shadow:inset 0 0 0 1px 
 </style>
 </head>
 <body>
-<div id="top"><header><div id="ttl"><button id="proj" aria-label="프로젝트 바꾸기"></button><button id="link" aria-label="연결 상태"></button></div><button class="sq" id="map" aria-label="배치도로 보기" aria-pressed="false"></button><button class="sq" id="undo" aria-label="되돌리기"></button><button id="black" aria-pressed="false">소등</button></header><div id="bar" hidden></div></div>
+<div id="top"><header><div id="ttl"><button id="proj" aria-label="프로젝트 바꾸기"></button><button id="link" aria-label="연결 상태"></button></div><button class="sq" id="map" aria-label="배치도로 보기" aria-pressed="false"></button><button class="sq" id="undo" aria-label="되돌리기"></button><button id="black" aria-pressed="false" aria-label="OFF, 모든 조명 끄기">OFF</button></header><div id="bar" hidden></div></div>
 
 <main>
 <section class="view" id="v-lights"><div id="gbar"><div class="row" id="groups" aria-label="조명 선택"></div><button data-do="many" hidden>선택</button></div><div id="grid"></div></section>
 
-<section class="view" id="v-plot" hidden><div class="row" id="plotbar"></div><div id="stage"><canvas id="beams"></canvas><div id="pins"></div><button id="rot" aria-label="조명 방향 돌리기" hidden></button></div></section>
+<section class="view" id="v-plot" hidden><div class="row" id="plotbar"></div><div id="stage"><canvas id="beams"></canvas><div id="pins"></div><button id="rot" aria-label="조명 방향 돌리기" hidden></button><div id="zoom" role="group" aria-label="배치도 크기"><button data-z="-1" aria-label="배치도 축소" disabled>−</button><button data-z="0" aria-label="배치도 처음 크기로" disabled>100%</button><button data-z="1" aria-label="배치도 확대">+</button></div></div></section>
 
 <section class="view" id="v-scenes" hidden></section>
 
