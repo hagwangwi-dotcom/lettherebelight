@@ -10,9 +10,9 @@
   IC.grip = '<path d="M5 8h14M5 12h14M5 16h14"/>'; IC.x = '<path d="M6 6l12 12M18 6L6 18"/>'; IC.more = '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'; IC.prev = '<path d="M15 5l-7 7 7 7"/>';
   const PROPS = { person: '인물', camera: '카메라', table: '가구', window: '창문', door: '문', lamp: '연결 안 한 조명' };
   const cloud = new Cloud({ onChange: () => { if (E) store(); } });
-  let E, hub, out = {}, view = 'lights', sel = new Set(), tab = null, ratio = false, active = null, dirty = false, saveT, toastT, shape = '', pick = null, last = 0, gelOn = false, okTake = false, many = false, copied = null, tapped = {}, told = false; // many: 여러 조명을 골라 관리하는 중, copied: 복사한 밝기와 색
+  let E, hub, out = {}, view = 'lights', sel = new Set(), tab = null, ratio = false, active = null, dirty = false, saveT, toastT, shape = '', pick = null, last = 0, gelOn = false, okTake = false, many = false, copied = null, tapped = {}, told = false, looked = false; // many: 여러 조명을 골라 관리하는 중, copied: 복사한 밝기와 색
 
-  const toast = (m, act) => { const t = $('#toast'); t.textContent = m; t.classList.toggle('has', !!act); if (act) { const b = document.createElement('button'); b.textContent = act[0]; b.onclick = e => { e.stopPropagation(); t.hidePopover(); act[1](); }; t.append(b); } try { t.hidePopover(); } catch {} t.showPopover(); clearTimeout(toastT); toastT = setTimeout(() => t.hidePopover(), act ? 7000 : 3200); };
+  const toast = (m, act) => { const t = $('#toast'); t.textContent = m; t.classList.toggle('has', !!act); for (const [n, fn] of act ? Array.isArray(act[0]) ? act : [act] : []) { const b = document.createElement('button'); b.textContent = n; b.onclick = e => { e.stopPropagation(); t.hidePopover(); fn(); }; t.append(b); } try { t.hidePopover(); } catch {} t.showPopover(); clearTimeout(toastT); toastT = setTimeout(() => t.hidePopover(), act ? 7000 : 3200); };
   const store = () => { clearTimeout(saveT); saveT = null; dirty = false; return BR.save(JSON.stringify({ ...E.save(), networks: hub ? hub.nets : null, account: cloud.save() })).catch(() => toast('저장하지 못했습니다. 기기 저장 공간을 확인하세요.')); };
   const later = () => { dirty = true; if (!saveT) saveT = setTimeout(store, 500); };
   const run = (c, quiet) => { try { E.do(c, now()); later(); if (!quiet) draw(); return true; } catch (e) { toast(e.message); return false; } };
@@ -41,7 +41,7 @@
   function drawLights() {
     const key = JSON.stringify([E.lights.map(l => [l.id, l.name]), E.p.groups, E.cur, many]); if (key === shape) return; shape = key;
     $('#groups').innerHTML = E.lights.length ? `<button data-g="*">전체</button>` + E.p.groups.map(g => `<button data-g="${esc(g.id)}">${esc(g.name)}</button>`).join('') : ''; $('#gbar [data-do]').hidden = many || !E.lights.length;
-    $('#grid').innerHTML = E.lights.map(l => `<div class="tile" data-id="${esc(l.id)}"><button class="pick" aria-pressed="false"><b>${esc(l.name)}</b><span class="v"></span></button><button class="pw" aria-pressed="false" aria-label="${esc(l.name)} 전원"><u>${ic('power')}</u></button></div>`).join('');
+    $('#grid').innerHTML = E.lights.map(l => `<div class="tile" data-id="${esc(l.id)}"><button class="pick" aria-pressed="false"><b>${esc(l.name)}</b><span class="v"></span><span class="fxn"></span></button><button class="pw" aria-pressed="false" aria-label="${esc(l.name)} 전원"><u>${ic('power')}</u></button></div>`).join('');
     if (!E.lights.length) $('#grid').innerHTML = '<p class="empty" style="grid-column:1/-1">아직 등록된 조명이 없습니다.<br><button class="go" id="add">조명 추가</button></p>';
   }
   function paint() {
@@ -50,10 +50,18 @@
       const st = hub.status(l), bad = STAT[st.s], on = v.on; t.classList.toggle('off', !on); t.classList.toggle('bad', !!bad); t.classList.toggle('lit', st.s === 'lit'); t.classList.toggle('cut', on && !o.on);
       t.style.cssText = `--c:${lamp(l, o)};--w:${o.on ? (.08 + Math.sqrt(o.int / 100) * .32).toFixed(3) : 0};--l:${o.on ? o.int : 0}%`; // 칸의 빛(--w)과 아래 밝기 막대(--l)
       const low = st.battery != null && st.battery <= 20, h = bad || (low ? `배터리 ${st.battery}%` : on ? '' + Math.round(v.int) : '꺼짐');
-      const b = t.children[0], n = b.children[1]; if (n.textContent !== h) n.textContent = h; n.classList.toggle('pc', on && !bad && !low); b.setAttribute('aria-pressed', sel.has(id)); t.children[1].setAttribute('aria-pressed', on); t.children[1].setAttribute('aria-label', many ? l.name + (sel.has(id) ? ' 선택 해제' : ' 선택') : l.name + ' 전원');
+      const b = t.children[0], n = b.children[1]; if (n.textContent !== h) n.textContent = h; n.classList.toggle('pc', on && !bad && !low); const fx = on && v.fx ? FX[v.fx] : ''; if (b.children[2].textContent !== fx) b.children[2].textContent = fx; b.setAttribute('aria-pressed', sel.has(id)); t.children[1].setAttribute('aria-pressed', on); t.children[1].setAttribute('aria-label', many ? l.name + (sel.has(id) ? ' 선택 해제' : ' 선택') : l.name + ' 전원');
     }
-    if (view === 'plot') beams();
+    if (view === 'plot') beams(); passing();
     for (const b of $$('#groups [data-g]')) { const g = ids(b.dataset.g); b.setAttribute('aria-pressed', g.length > 0 && g.length === sel.size && g.every(i => sel.has(i))); }
+  }
+  // 씬 전환이 진행되는 동안 씬 줄과 다음 씬 버튼에 진행 막대와 남은 시간을 보여 줍니다.
+  let pass = false;
+  function passing() {
+    const f = E.fading(now()); if (!f && !pass) return; pass = !!f; const s = E.p.scenes[E.p.at], row = $('.cue.at'), nx = $('#nx');
+    for (const e of [row, nx]) if (e) { e.classList.toggle('go-on', pass); e.style.setProperty('--p', pass ? f.k : 0); }
+    const say = (e, a, b) => { const t = pass ? a : b; if (e && e.textContent !== t) e.textContent = t; }; if (!s) return;
+    say(row && row.querySelector('.fd'), pass && `전환 중 · ${f.left}초 남음`, s.fade ? s.fade + '초 전환' : '즉시'); say(nx.querySelector('i'), pass && `${f.left}초`, '');
   }
   // 슬라이더의 채워진 길이. 손잡이 폭을 빼고 계산합니다.
   function fills() { for (const e of $$('.fill')) { const k = (e.value - e.min) / (e.max - e.min); e.style.setProperty('--f', k <= 0 ? '0%' : k >= 1 ? '100%' : `calc(15px + (100% - 30px) * ${k})`); } }
@@ -143,11 +151,11 @@
   }
   function panel() {
     document.body.classList.toggle('many', many); $('#many').hidden = !many; if (many) { drawMany(); $('#panel').hidden = true; $('#idle').hidden = innerWidth < 820; $('#idle').classList.add('dock'); fills(); return; }
-    const p = picked(), wide = innerWidth >= 820, here = view === 'lights' || view === 'plot' || wide; $('#panel').hidden = !p.length || !here; $('#idle').hidden = (!!p.length && !wide) || !here || !E.lights.length; $('#idle').classList.toggle('dock', wide && !!p.length); $('#idle p').textContent = view === 'lights' || view === 'plot' ? '조절할 조명을 누르세요. 꾹 누르면 편집하거나 삭제하고, "선택"으로 여러 대를 한꺼번에 관리합니다' : '조명 화면에서 고르면 여기서 조절합니다'; const nx = E.p.scenes[E.p.at + 1]; $('#nx').hidden = !nx || (wide ? view === 'scenes' : view !== 'lights'); if (nx) $('#nx').innerHTML = `다음 씬<small>${esc(nx.name)}</small>`; fills(); if (!p.length) return;
+    const p = picked(), wide = innerWidth >= 820, here = view === 'lights' || view === 'plot' || wide; $('#panel').hidden = !p.length || !here; $('#idle').hidden = (!!p.length && !wide) || !here || !E.lights.length; $('#idle').classList.toggle('dock', wide && !!p.length); $('#idle p').textContent = view === 'lights' || view === 'plot' ? '조절할 조명을 누르세요. 꾹 누르면 편집하거나 삭제하고, "선택"으로 여러 대를 한꺼번에 관리합니다' : '조명 화면에서 고르면 여기서 조절합니다'; const S = E.p.scenes, nx = S[E.p.at + 1], at = S[E.p.at], go = $('#nx'); go.hidden = !S.length || (wide ? view === 'scenes' : view !== 'lights'); go.disabled = !nx; go.setAttribute('aria-label', (at ? `지금 ${at.name}. ` : '') + (nx ? `다음 씬 ${nx.name}` : '마지막 씬')); go.innerHTML = (at ? `<small>지금 ${esc(at.name)} <i></i></small>` : '') + `<span>${nx ? '다음 ' + esc(nx.name) : '마지막 씬'}</span>`; passing(); fills(); if (!p.length) return;
     const w = p.filter(l => l.cct), c = p.filter(l => l.color), f = E.values[p[0].id]; $('#int').style.setProperty('--lc', lamp(p[0], f)); let t = tab || (f.fx ? 'fx' : f.mode); if (t === 'hsi' && !c.length) t = 'cct'; if (t === 'cct' && !w.length) t = 'fx';
     $('#who strong').textContent = p.length === 1 ? p[0].name : `${p[0].name} 외 ${p.length - 1}대`; const lit = p.every(l => E.values[l.id].on); $('#pwr').setAttribute('aria-pressed', lit); $('#pwr').setAttribute('aria-label', lit ? '선택한 조명 끄기' : '선택한 조명 켜기');
-    for (const b of $$('#tabs button')) { b.setAttribute('aria-pressed', b.dataset.tab === t); b.disabled = b.dataset.tab === 'cct' ? !w.length : b.dataset.tab === 'hsi' ? !c.length : false; }
-    for (const k of ['cct', 'hsi', 'fx']) $('#p-' + k).hidden = k !== t;
+    for (const b of $$('#tabs button')) { b.setAttribute('aria-pressed', b.dataset.tab === t); b.classList.toggle('live', b.dataset.tab === (f.fx ? 'fx' : f.mode)); b.setAttribute('aria-description', b.classList.contains('live') ? '지금 조명에 적용 중' : ''); b.disabled = b.dataset.tab === 'cct' ? !w.length : b.dataset.tab === 'hsi' ? !c.length : false; }
+    for (const k of ['cct', 'hsi', 'fx']) { $('#p-' + k).hidden = k !== t; $('#p-' + k).classList.toggle('idle', k !== 'fx' && (k !== f.mode || COLOR_FX.includes(f.fx))); }
     const put = (id, v, s) => { const e = $('#' + id); if (active !== id) e.value = v; $(`[data-num=${id}]`).textContent = s(active === id ? +e.value : v); };
     const all = p.map(l => E.values[l.id].int); put('int', ratio && p.length > 1 ? Math.max(...all) : all.reduce((a, x) => a + x, 0) / all.length, v => Math.round(v * 10) / 10 + '%');
     if (w.length) { const lo = Math.min(...w.map(l => l.cct[0])), hi = Math.max(...w.map(l => l.cct[1])), v = E.values[w[0].id], g = w.filter(l => l.gm), e = $('#cct'); e.min = lo; e.max = hi; e.style.setProperty('--t', kGrad(lo, hi)); put('cct', v.cct, x => x + 'K'); $('#gmrow').hidden = !g.length || !gelOn; if (g.length) put('gm', E.values[g[0].id].gm, x => x ? (x > 0 ? 'G ' : 'M ') + Math.abs(x) : 'G/M 0'); }
@@ -247,8 +255,8 @@
   function drawScenes() {
     const S = E.p.scenes, nx = S[E.p.at + 1];
     $('#v-scenes').innerHTML = 
-      (S.map((s, i) => `<div class="cue ${i === E.p.at ? 'at' : ''}"><button class="play" data-scene="${esc(s.id)}"><em class="n">${i + 1}</em><span><b>${esc(s.name)}</b><small>${s.fade ? s.fade + '초 전환' : '즉시'}</small></span><span class="mix">${E.lights.filter(l => s.values[l.id] && s.values[l.id].on).map(l => { const v = s.values[l.id]; return `<i style="--l:${v.int}%;--c:${lamp(l, v)}"></i>`; }).join('')}</span></button><button class="dots" data-sedit="${esc(s.id)}" aria-label="${esc(s.name)} 편집">${ic('dots')}</button></div>`).join('') || '<p class="empty">조명을 맞춘 뒤 저장하면 씬이 됩니다.<br>촬영 순서대로 쌓아 두고 다음 버튼으로 넘기세요.</p>') +
-      (moved() ? `<button class="save" data-do="rescene">바꾼 조명을 '${esc(S[E.p.at].name)}'에 저장</button>` : '') + `<button class="save" data-do="scene">+ 지금 조명을 ${moved() ? '새 ' : ''}씬으로 저장</button>` + (S.length ? `<div class="gobar"><button data-cue="-1" ${E.p.at > 0 ? '' : 'disabled'} aria-label="이전 씬">${ic('prev')}</button><button class="go" data-cue="1" ${nx ? '' : 'disabled'}>${nx ? `다음 <small>${esc(nx.name)}</small>` : '마지막 씬'}</button></div>` : '');
+      (S.map((s, i) => `<div class="cue ${i === E.p.at ? 'at' : ''}"><button class="play" data-scene="${esc(s.id)}"><em class="n">${i + 1}</em><span><b>${esc(s.name)}</b><small class="fd">${s.fade ? s.fade + '초 전환' : '즉시'}</small>${s.note ? `<small class="memo">${esc(s.note)}</small>` : ''}</span><span class="mix">${E.lights.filter(l => s.values[l.id] && s.values[l.id].on).map(l => { const v = s.values[l.id]; return `<i style="--l:${v.int}%;--c:${lamp(l, v)}"></i>`; }).join('')}</span></button><button class="dots" data-sedit="${esc(s.id)}" aria-label="${esc(s.name)} 편집">${ic('dots')}</button></div>`).join('') || '<p class="empty">조명을 맞춘 뒤 저장하면 씬이 됩니다.<br>촬영 순서대로 쌓아 두고 다음 버튼으로 넘기세요.</p>') +
+      (moved() ? `<button class="save" data-do="rescene">바꾼 조명을 '${esc(S[E.p.at].name)}'에 저장</button>` : '') + `<button class="save" data-do="scene">+ 지금 조명을 ${moved() ? '새 ' : ''}씬으로 저장</button>` + (S.length ? `<div class="gobar"><button data-cue="-1" ${E.p.at > 0 ? '' : 'disabled'} aria-label="이전 씬">${ic('prev')}</button><button class="go" data-cue="1" ${nx ? '' : 'disabled'}>${nx ? `다음 <small>${esc(nx.name)}</small>` : '마지막 씬'}</button></div>` : ''); passing();
   }
 
   // ── 테이크 기록 ──
@@ -327,8 +335,8 @@
   const fadeSel = v => `<div class="f"><label for="q-fade">전환 시간</label><select id="q-fade">${[...new Set([...FADES, v])].sort((a, b) => a - b).map(x => `<option value="${x}" ${x === v ? 'selected' : ''}>${x ? x + '초 페이드' : '즉시'}</option>`).join('')}</select></div>`;
 
   function editScene(id) {
-    const s = E.p.scenes.find(x => x.id === id); form('씬 편집', field('q-name', '이름', s.name) + fadeSel(s.fade) + `<div class="f"><label for="q-note">메모</label><textarea id="q-note" maxlength="200">${esc(s.note)}</textarea></div>`, () => run({ t: 'scene.edit', id, name: $('#q-name').value, fade: $('#q-fade').value, note: $('#q-note').value }), `<section><h3>순서</h3><div class="act pair"><button data-x="up">위로</button><button data-x="down">아래로</button></div></section><section><h3>지금 조명으로 바꾸기</h3><p>이 씬에 저장한 조명을 지금 켜진 모습으로 바꿉니다.</p><div class="act pair"><button data-x="over">바꾸기</button></div></section><section><h3>삭제</h3><div class="act"><button data-x="del" class="danger">씬 삭제</button></div></section>`);
-    sure(D.querySelector('[data-x=over]'), () => { D.close(); undoable({ t: 'scene.save', id }, `'${s.name}' 씬을 지금 조명으로 바꿨습니다.`); }, '한 번 더 누르면 바꾸기'); for (const [k, by] of [['up', -1], ['down', 1]]) D.querySelector(`[data-x=${k}]`).onclick = () => run({ t: 'scene.move', id, by }); sure(D.querySelector('[data-x=del]'), () => { D.close(); undoable({ t: 'scene.del', id }, `'${s.name}' 씬을 삭제했습니다.`); });
+    const s = E.p.scenes.find(x => x.id === id); const keep = () => run({ t: 'scene.edit', id, name: $('#q-name').value, fade: $('#q-fade').value, note: $('#q-note').value }); form('씬 편집', field('q-name', '이름', s.name) + fadeSel(s.fade) + `<div class="f"><label for="q-note">메모</label><textarea id="q-note" maxlength="200">${esc(s.note)}</textarea></div>`, keep, `<section><h3>순서</h3><p>씬 ${E.p.scenes.length}개 중 ${E.p.scenes.indexOf(s) + 1}번째</p><div class="act pair"><button type="button" data-x="order" ${E.p.scenes.length > 1 ? '' : 'disabled'}>순서 바꾸기</button></div></section><section><h3>지금 조명으로 바꾸기</h3><p>이 씬에 저장한 조명을 지금 켜진 모습으로 바꿉니다.</p><div class="act pair"><button data-x="over">바꾸기</button></div></section><section><h3>삭제</h3><div class="act"><button data-x="del" class="danger">씬 삭제</button></div></section>`);
+    sure(D.querySelector('[data-x=over]'), () => { D.close(); undoable({ t: 'scene.save', id }, `'${s.name}' 씬을 지금 조명으로 바꿨습니다.`); }, '한 번 더 누르면 바꾸기'); D.querySelector('[data-x=order]').onclick = () => { keep(); order(true); }; sure(D.querySelector('[data-x=del]'), () => { D.close(); undoable({ t: 'scene.del', id }, `'${s.name}' 씬을 삭제했습니다.`); });
   }
   function editGroup(id) { const g = E.p.groups.find(x => x.id === id); form('그룹 편집', field('q-name', '이름', g.name) + `<p>${g.ids.map(i => esc(E.light(i).name)).join(', ')}</p>`, () => run({ t: 'group.edit', id, name: $('#q-name').value }), `<div class="act">${sel.size ? `<button data-x="set">지금 선택한 ${sel.size}대로 바꾸기</button>` : ''}<button data-x="del" class="danger">그룹 삭제</button></div>`); const b = D.querySelector('[data-x=set]'); if (b) b.onclick = () => { run({ t: 'group.edit', id, name: $('#q-name').value, ids: [...sel] }); D.close(); }; sure(D.querySelector('[data-x=del]'), () => { D.close(); undoable({ t: 'group.del', id }, `'${g.name}' 그룹을 삭제했습니다.`); }); }
   function editProp(id) { const o = E.p.plot.props.find(x => x.id === id); form(PROPS[o.kind], field('q-name', '이름', o.name), () => run({ t: 'plot.prop', id, name: $('#q-name').value }), `<div class="act"><button data-x="del" class="danger">배치도에서 삭제</button></div>`); D.querySelector('[data-x=del]').onclick = () => { D.close(); undoable({ t: 'plot.del', id }, `'${o.name}'을(를) 배치도에서 지웠습니다.`); }; }
@@ -342,10 +350,12 @@
     D.querySelector('[data-x=add]').onclick = discover; const ob = D.querySelector('[data-x=order]'); if (ob) ob.onclick = order; const cb = D.querySelector('[data-x=care]'); if (cb) cb.onclick = () => careHelp({ type: 'lost', ids: E.lights.filter(l => hub.status(l).s === 'lost').map(l => l.id) }); for (const b of D.querySelectorAll('[data-i]')) b.onclick = () => b.dataset.x === 'find' ? dark(() => { const was = E.blackout; run({ t: 'identify', id: L[b.dataset.i].id }); if (was) manage(); }) : editLight(L[b.dataset.i].id);
   }
   // 조명 순서. 손잡이를 끌어 옮깁니다. 끄는 줄은 그대로 두고 이웃 줄을 옮겨야 손가락을 놓치지 않습니다.
-  function order() {
-    dialog(`<h2 data-shut>순서 바꾸기</h2><p>오른쪽 손잡이를 끌어 옮기세요.${innerWidth >= 820 ? ' 키보드로는 손잡이에서 ↑↓를 누릅니다.' : ''}</p><div id="q-order">${E.lights.map(l => `<div class="li" data-l="${esc(l.id)}"><div>${esc(l.name)}<small>${esc(MODELS[l.model].maker + ' ' + MODELS[l.model].name)}</small></div><button class="ico grip" aria-label="${esc(l.name)} 옮기기">${ic('grip')}</button></div>`).join('')}</div><p id="q-step" class="sr" role="status"></p><div class="act foot"><button class="go" data-x="ok">완료</button></div>`);
-    const box = $('#q-order'), rows = () => [...box.children], save = r => { run({ t: 'light.order', ids: rows().map(x => x.dataset.l) }, true); $('#q-step').textContent = `${rows().length}대 중 ${rows().indexOf(r) + 1}번째`; };
-    D.querySelector('[data-x=ok]').onclick = manage;
+  // 끌어서 순서 바꾸기. scenes면 씬, 아니면 조명
+  function order(what) {
+    const scenes = what === true, L = scenes ? E.p.scenes.map((s, i) => [s.id, s.name, s.note || (s.fade ? s.fade + '초 전환' : '즉시')]) : E.lights.map(l => [l.id, l.name, MODELS[l.model].maker + ' ' + MODELS[l.model].name]);
+    dialog(`<h2 data-shut>순서 바꾸기</h2><p>오른쪽 손잡이를 끌어 옮기세요.${innerWidth >= 820 ? ' 키보드로는 손잡이에서 ↑↓를 누릅니다.' : ''}</p><div id="q-order">${L.map(([id, n, m]) => `<div class="li" data-l="${esc(id)}"><div>${esc(n)}<small class="memo">${esc(m)}</small></div><button class="ico grip" aria-label="${esc(n)} 옮기기">${ic('grip')}</button></div>`).join('')}</div><p id="q-step" class="sr" role="status"></p><div class="act foot"><button class="go" data-x="ok">완료</button></div>`);
+    const box = $('#q-order'), rows = () => [...box.children], save = r => { run({ t: scenes ? 'scene.order' : 'light.order', ids: rows().map(x => x.dataset.l) }, true); $('#q-step').textContent = `${rows().length}${scenes ? '개' : '대'} 중 ${rows().indexOf(r) + 1}번째`; };
+    D.querySelector('[data-x=ok]').onclick = scenes ? () => D.close() : manage;
     for (const g of box.querySelectorAll('.grip')) {
       const r = g.closest('.li'); let y = null, t;
       const mid = x => { const b = x.getBoundingClientRect(); return b.top + b.height / 2; };
@@ -520,10 +530,15 @@
     care: () => careHelp(warned || care.now), uncare: hush,
     room: () => run({ t: 'plot.room', v: E.p.plot.room.off }),
     place: () => { const u = E.lights.filter(l => !E.p.plot.pos[l.id]); u.forEach((l, i) => run({ t: 'plot.light', id: l.id, x: .12 + .19 * (i % 5), y: .12 + .14 * Math.floor(i / 5), r: 90 }, true)); draw(); },
-    scene: () => form('씬 저장', field('q-name', '이름', '씬 ' + (E.p.scenes.length + 1)) + fadeSel(0), () => run({ t: 'scene.save', name: $('#q-name').value, fade: $('#q-fade').value })),
+    scene: () => { const s = E.p.scenes[E.p.at], mid = s && E.p.at < E.p.scenes.length - 1; form('씬 저장', field('q-name', '이름', '씬 ' + (E.p.scenes.length + 1)) + fadeSel(0) + (mid ? `<div class="f"><label for="q-at">넣을 자리</label><select id="q-at"><option value="">맨 끝</option><option value="${esc(s.id)}">지금 씬 '${esc(s.name)}' 다음</option></select></div>` : ''), () => run({ t: 'scene.save', name: $('#q-name').value, fade: $('#q-fade').value, after: mid ? $('#q-at').value : '' })); },
     report: () => give('조명 기록', `${E.p.name.replace(/[^\p{L}\p{N} _-]/gu, '')}-조명기록-${today()}.txt`, E.report()), circ: () => editCircuit(), night: () => run({ t: 'settings', v: { night: !E.settings.night } }), fxmode: () => run({ t: 'settings', v: { builtinFx: !E.settings.builtinFx } }),
     speed: () => { const o = ['safe', 'normal', 'fast']; run({ t: 'settings', v: { speed: o[(o.indexOf(E.settings.speed) + 1) % 3] } }); }, manage, projects, plan: loadPlan, backup, help, version, power, shortcuts, ab, prefs, discover, lock: () => lock(),
-    okt: () => { okTake = !okTake; drawLog(); }, rec: () => { const s = { ...E.p.slate }; if (run({ t: 'take.save', ok: okTake })) { okTake = false; drawLog(); BR.haptic('success'); toast(`S${s.scene} · C${s.cut} · T${s.take} 기록했습니다.`); } }
+    okt: () => { okTake = !okTake; drawLog(); }, rec: () => {
+      const s = { ...E.p.slate }, ok = okTake; if (!run({ t: 'take.save', ok })) return; okTake = false; drawLog(); BR.haptic('success');
+      // 방금 기록한 테이크에 바로 OK와 메모를 붙입니다.
+      const id = E.p.takes[0].id, memo = ['메모', () => { const k = E.p.takes.find(x => x.id === id); if (k) form(`T${k.take} 메모`, `<div class="f"><label for="q-note">메모</label><textarea id="q-note" maxlength="300">${esc(k.note)}</textarea></div>`, () => run({ t: 'take.edit', id, note: $('#q-note').value })); }];
+      toast(`T${s.take} 기록했습니다.`, ok ? memo : [['OK', () => { if (run({ t: 'take.edit', id, ok: true })) toast(`T${s.take} OK로 표시했습니다.`, memo); }], memo]);
+    }
   };
   function go(v) { if (many && v !== 'lights') { many = false; sel.clear(); } if (innerWidth < 820 && view !== v) $('#panel').classList.toggle('mini', v === 'plot' || innerHeight < 700); view = v; draw(); $('#v-' + view).scrollTop = 0; }
   function clicks() {
@@ -542,7 +557,7 @@
         tab = null; paint(); panel(); if (sel.has(id) && innerWidth < 820) requestAnimationFrame(() => t.scrollIntoView({ block: 'nearest' })); } }
       else if (d.m) MANY[d.m](); else if (d.v) go(d.v); else if (d.do) DO[d.do]();
       else if (d.g) { sel = new Set(b.getAttribute('aria-pressed') === 'true' ? [] : ids(d.g)); tab = null; paint(); panel(); }
-      else if (d.tab) { tab = d.tab; if (tab !== 'fx') apply(l => (tab === 'hsi' ? l.color : l.cct) ? { mode: tab, fx: null } : {}, true); else panel(); }
+      else if (d.tab) { tab = d.tab; panel(); if (!looked && $('#p-' + tab).classList.contains('idle')) { looked = true; toast('조명은 그대로입니다. 값을 바꾸면 적용됩니다.'); } } // 탭은 보기만 합니다. 촬영 중에 열어 봐도 빛이 바뀌지 않습니다
       else if (d.num) { const el = $('#' + d.num); form({ int: '밝기 (%)', cct: '색온도 (K)', gm: '그린(+) / 마젠타(−)', hue: '색상 (0~360°)', sat: '채도 (%)', speed: '효과 속도' }[d.num], `<div class="step"><button type="button" data-s="-1" aria-label="내리기">−</button><input id="q-num" type="text" inputmode="${d.num === 'gm' ? 'text' : 'decimal'}" aria-label="값" value="${esc(+el.value)}"><button type="button" data-s="1" aria-label="올리기">+</button></div>`, () => { const v = parseFloat($('#q-num').value.replace(',', '.')); if (!Number.isFinite(v)) { toast('숫자를 입력하세요.'); return false; } change(d.num, Math.min(+el.max, Math.max(+el.min, v)), true, ints()); }); $('#q-num').select(); const st = { cct: 100, gm: 10, speed: 5 }[d.num] || 1; for (const x of D.querySelectorAll('[data-s]')) x.onclick = () => { const v = Math.min(+el.max, Math.max(+el.min, (parseFloat($('#q-num').value) || 0) + st * x.dataset.s)); $('#q-num').value = v; change(d.num, v, true, ints()); }; }
       else if (d.k) apply(l => l.cct ? { cct: +d.k, mode: 'cct', ...plain(l) } : {}, true); else if (d.gel) apply(l => l.cct ? { cct: gel(E.values[l.id].cct, +d.gel), mode: 'cct', ...plain(l) } : {}, true);
       else if (d.h) { const [h, s] = d.h.split(',').map(Number); apply(l => l.color ? { hue: h, sat: s, mode: 'hsi', ...plain(l) } : {}, true); } else if (d.pal) { const x = E.palette.find(k => k.id === d.pal); if (x) apply(l => (x.mode === 'hsi' ? l.color : l.cct) ? { ...x, id: undefined, ...plain(l) } : {}, true); }
@@ -576,7 +591,7 @@
     clearInterval(loop); E = new Engine(s); const nets = (s && s.networks) || {}; let bt = BR.bt;
     if (!BR.real) { for (const k in BRANDS) if (!nets[k]) nets[k] = LRMesh.Mesh.create(); bt = LRSim.stage(E, nets, { delay: 0, advert: 700 }); window.LRWorld = bt; ['b7c', 'pt15x'].forEach((m, i) => bt.add('new' + i, m)); }
     hub = new Hub(E, bt, { networks: nets, onSave: later, fast: !BR.real, onChange: v => { if (v) { later(); if (!active) draw(); else paint(); } else { links(); paint(); } } }); window.LRApp = { E, hub }; shape = ''; care = new Care(); hush();
-    loop = setInterval(async () => { try { const f = E.frame(now()); out = f; await hub.tick(); watch(); if (E.animating && now() - last > 66) { last = now(); paint(); } } catch (e) { console.error(e); } }, 25); out = E.frame(now()); draw();
+    loop = setInterval(async () => { try { const f = E.frame(now()); out = f; await hub.tick(); watch(); if (E.animating && now() - last > 66) { last = now(); paint(); } else passing(); } catch (e) { console.error(e); } }, 25); out = E.frame(now()); draw();
   }
   $('#undo').innerHTML = ic('undo'); $('#zoom [data-z="-1"]').innerHTML = ic('zout'); $('#zoom [data-z="1"]').innerHTML = ic('zin'); $('#map').innerHTML = ic('plot'); $('#etc').innerHTML = ic('more'); $('#pwr').innerHTML = ic('power'); $('#clear').innerHTML = ic('x'); $('#nav').innerHTML = [['lights', '조명'], ['scenes', '씬'], ['log', '기록'], ['tools', '더보기']].map(([k, n]) => `<button data-v="${k}">${ic(k === 'tools' ? 'more' : k)}<span>${n}</span></button>`).join('');
   if (innerHeight < 700 && innerWidth < 820) $('#panel').classList.add('mini');
