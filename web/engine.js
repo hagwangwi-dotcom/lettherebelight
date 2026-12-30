@@ -92,7 +92,7 @@
         case 'take.go': { const k = need(p.takes, c.id); const was = this.master; this.recall(k.values, 0, now); this.undo[this.undo.length - 1]._master = was; this.master = k.master; break; }
 
         case 'plot.light': if (this.light(c.id)) p.plot.pos[c.id] = { x: num(c.x, 0, 1, .5), y: num(c.y, 0, 1, .5), r: Math.round(num(c.r, -720, 720, 90)) % 360 }; break;
-        case 'plot.add': p.plot.props.push({ id: uid(), kind: c.kind, x: .5, y: .5, r: 0, name: text(c.name, '', 12) }); break;
+        case 'plot.add': p.plot.props.push({ id: uid(), kind: c.kind, x: num(c.x, 0, 1, .5), y: num(c.y, 0, 1, .5), r: 0, name: text(c.name, '', 12) }); break;
         case 'plot.prop': { const o = need(p.plot.props, c.id); o.x = num(c.x, 0, 1, o.x); o.y = num(c.y, 0, 1, o.y); o.r = Math.round(num(c.r, -720, 720, o.r)) % 360; if ('name' in c) o.name = text(c.name, '', 12); break; }
         case 'plot.del': p.plot.props = p.plot.props.filter(o => o.id !== c.id); break;
 
