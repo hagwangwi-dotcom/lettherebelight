@@ -15,9 +15,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 서명 없이 시뮬레이터용으로 빌드
+        timeout-minutes: 12 # 보통 3분이면 끝납니다. 서버가 멈추면 빨리 끊고, 어디서 멈췄는지 기록에 남깁니다
         working-directory: LightRemote.swiftpm
         run: |
           set -o pipefail
           xcodebuild -version
           scheme=$(xcodebuild -list -json | python3 -c "import json,sys; d=json.load(sys.stdin); print((d.get('workspace') or d['project'])['schemes'][0])")
-          xcodebuild -scheme "$scheme" -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | tail -60
+          xcodebuild -scheme "$scheme" -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
