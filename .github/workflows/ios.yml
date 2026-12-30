@@ -1,17 +1,16 @@
-name: 맥 서버 비교(임시)
+name: iOS 앱 빌드 확인
+# 배포와 따로 돕니다. GitHub의 맥 서버에 자리가 없으면 15분 뒤 취소되는데, 그래도 배포에는 영향이 없습니다. 취소되면 Actions에서 이 작업만 다시 실행하세요.
+# arm 맥 서버(macos-latest, macos-15, macos-26)는 자리가 나지 않아 자주 취소되어 인텔 서버를 씁니다.
 on:
   push:
-    branches: [claude/nifty-volta-0a6992]
+    paths: ['LightRemote.swiftpm/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   ios:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15-intel, macos-15, macos-26, macos-26-intel]
-    name: iOS ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    name: iOS 앱 빌드 확인
+    runs-on: macos-26-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4

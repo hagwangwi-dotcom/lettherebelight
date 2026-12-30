@@ -78,7 +78,7 @@ BLOCKING에서 그린 조명 도면을 배치도와 씬으로 가져옵니다.
 
 ## 고치는 방법
 
-화면과 제어 코드는 web 폴더에 있습니다. `tools/deploy.sh "바뀐 내용"`을 실행하면 앱을 묶고 시험한 뒤 GitHub에 올립니다. main에 올라가면 GitHub Actions가 다시 시험하고, 통과한 버전만 웹 주소에 배포합니다. iOS 앱이 빌드되는지도 함께 확인합니다.
+화면과 제어 코드는 web 폴더에 있습니다. `tools/deploy.sh "바뀐 내용"`을 실행하면 앱을 묶고 시험한 뒤 GitHub에 올립니다. main에 올라가면 GitHub Actions가 다시 시험하고, 통과한 버전만 웹 주소에 배포합니다. iOS 앱이 빌드되는지는 배포와 별도의 작업에서 확인합니다.
 
 아이패드 앱은 배포된 `app.json`과 `app.html`을 받아 갑니다. 버전 번호는 내용이 바뀔 때 `tools/build.py`가 올립니다. 화면이 새 Swift 기능을 써야 하면 `Native.swift`의 `api`와 `tools/build.py`의 `API`를 함께 올리세요. 그러면 옛 앱은 그 버전을 받지 않습니다.
 

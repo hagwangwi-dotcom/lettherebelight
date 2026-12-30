@@ -23,7 +23,7 @@ npm test
 - 고친 뒤에는 `npm test`로 확인한다. 묶기부터 하고 암호, 메시, 허브, 촬영일 시뮬레이션, 화면, iOS 연결부, 웹 블루투스 시험을 차례로 돌린다. 5분쯤 걸린다.
 - 클라우드에서 브라우저를 찾지 못해 화면 시험이 중단되면 설치된 것을 지정한다: `CHROME=/opt/pw-browsers/chromium npm test`. 중단된 시험은 통과가 아니다.
 - 하나만 돌릴 때도 `npm run build`를 먼저 한다. `native.test.js`는 묶인 결과물을 시험한다.
-- `npm test`에 없는 것: `test/soak.test.js`(75초 넘는 무작위 조작), `test/update/main.swift`(자동 업데이트 판단. 실행법은 파일 첫머리), iOS 빌드. 뒤의 둘은 main에 올라간 뒤 GitHub Actions가 돌린다. Swift를 고쳤는데 여기서 빌드하지 못했으면 그렇게 알린다.
+- `npm test`에 없는 것: `test/soak.test.js`(75초 넘는 무작위 조작), `test/update/main.swift`(자동 업데이트 판단. 실행법은 파일 첫머리), iOS 빌드. 자동 업데이트 판단은 main에 올라간 뒤 배포 작업(`deploy.yml`)이, iOS 빌드는 앱 폴더가 바뀐 브랜치를 올릴 때마다 따로(`ios.yml`) 돌린다. iOS 빌드가 '취소'면 맥 서버 자리가 없던 것이니 그 작업만 다시 실행한다. Swift를 고쳤는데 여기서 빌드하지 못했으면 그렇게 알린다.
 - 통신 재시도나 타이밍을 고치면 조건을 늘려 본다: `node test/day.test.js [시작 난수] [횟수] [조건]`. 조건 이름은 파일의 `CASES`에 있다.
 - 화면만 볼 때는 `web/`을 로컬 서버로 열고 주소 끝에 `#preview`를 붙이면 가상 조명으로 움직인다. 화면 시험은 `shots/`에 캡처를 남긴다.
 
