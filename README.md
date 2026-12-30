@@ -57,6 +57,10 @@ Swift Playgrounds는 아이폰에서 쓸 수 없습니다. 둘 중 하나가 필
 
 조명을 두 번 누르면 그 조명만 선택됩니다. 꾹 눌러 "밝기와 색 복사"를 고르면 다른 조명에 붙여넣을 수 있습니다. 밝기 옆의 − + 는 1%씩 바꿉니다.
 
+쓰던 조명을 초기화했다면 목록에서 지우지 말고 다시 등록하세요. "전에 쓰던 조명인가요?"에서 그 조명을 고르면 이름, 씬, 그룹, 배치도를 그대로 이어 씁니다.
+
+씬, 기록, 그룹을 지우거나 씬을 덮어쓴 뒤에는 알림의 "되돌리기"나 위쪽 되돌리기 버튼으로 살릴 수 있습니다. 앱을 닫으면 되돌릴 수 없습니다. 조명 순서는 더보기 → 조명 관리 → 순서 바꾸기에서 끌어 옮깁니다.
+
 ## 고를 수 있는 기종
 
 - **Aputure** (34): LS 600c Pro, LS 600d, STORM 700x, LS 1200d Pro, STORM 1200x, MC Pro, B7c, LS 60d, LS 60x, LS 300d II, LS 300x, LS 600d Pro, LS 600x Pro, LS 600c Pro II, STORM 80c, STORM 400x, STORM 1000c, Electro Storm CS15, Electro Storm XT26, STORM XT52, Nova P300c, Nova P600c, NOVA II 1x1, NOVA II 2x1, MC, MT Pro, INFINIBAR PB3, INFINIBAR PB6, INFINIBAR PB12, INFINIMAT 1x2, INFINIMAT 1x4, INFINIMAT 2x4, INFINIMAT 4x4, INFINIMAT 8x8

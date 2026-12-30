@@ -199,7 +199,19 @@
     }
     tags(d) { return [d.id, ...(d.key.length >= 32 && !/^(..)\1{15}/.test(d.key) ? ['u' + d.key.slice(0, 32)] : [])]; }
     // 가까운 조명부터. 이름으로 기종을 모르면 전에 고른 기종을 제안합니다.
-    found() { return [...this.seen.values()].sort((a, b) => b.near - a.near || a.no - b.no).map(d => { const model = match(d.name), old = !model && this.tags(d).map(k => this.engine.known[k]).find(k => MODELS[k]); return { ...d, model: model || old || null, again: !!old }; }).map(d => ({ ...d, brand: d.model ? MODELS[d.model].brand : /nan|pavo/i.test(d.name) ? 'nanlite' : /aputure|amaran|ls |storm|mc|b7c/i.test(d.name) ? 'sidus' : null })); }
+    found() { return [...this.seen.values()].sort((a, b) => b.near - a.near || a.no - b.no).map(d => { const model = match(d.name), old = !model && this.tags(d).map(k => this.engine.known[k]).find(k => MODELS[k]); return { ...d, model: model || old || null, again: !!old, was: this.before(this.tags(d)).map(l => l.id) }; }).map(d => ({ ...d, brand: d.model ? MODELS[d.model].brand : /nan|pavo/i.test(d.name) ? 'nanlite' : /aputure|amaran|ls |storm|mc|b7c/i.test(d.name) ? 'sidus' : null })); }
+
+    // 고유 번호가 같은, 이미 등록된 조명. 초기화했다가 다시 등록하는 조명일 수 있습니다.
+    before(tags) { return this.engine.lights.filter(l => l.tags && l.tags.some(t => tags.includes(t))); }
+    // 마지막으로 답한 시각. 초기화한 조명은 옛 번호로 다시 답하지 않습니다.
+    heard(l) { return this.links[l.brand].healthOf(l).seen || 0; }
+    // 방금 등록한 조명(lid)을 전에 쓰던 조명(old)의 자리에 잇습니다.
+    rejoin(lid, old) {
+      if (this.pairing) throw new Error('다른 조명을 등록하는 중입니다.'); const l = this.engine.light(lid), link = l && this.links[l.brand]; if (!l) throw new Error('이미 삭제된 항목입니다.');
+      this.engine.do({ t: 'light.rejoin', id: old, from: lid }, this.now());
+      for (const m of [link.sh, link.health]) { if (m.has(lid)) m.set(old, m.get(lid)); else m.delete(old); m.delete(lid); }
+      link.sync(); this.dirty(); this.changed(true); return this.engine.light(old);
+    }
 
     // 새 조명 등록. 성공하면 엔진에 넣고 그 조명을 돌려줍니다.
     async pair(id, model, name, onStep, brand) {
@@ -213,7 +225,7 @@
         info = await provision(io, mesh, addr, onStep);
         // 등록된 순간부터 키를 잃으면 조명을 초기화해야 하므로 설정이 끝나기 전에 먼저 저장합니다.
         mesh.s.next = addr + info.elements; this.dirty();
-        const lid = 'L' + H(C.random(4)); this.engine.do({ t: 'light.add', id: lid, model, unsure, tags, name: name || (unsure ? NEW : ''), node: { addr, key: info.devKey, elements: info.elements, ready: false } }, this.now()); link.sync(); this.seen.delete(id); this.dirty();
+        const lid = 'L' + H(C.random(4)); this.engine.do({ t: 'light.add', id: lid, model, unsure, tags, name: name || (unsure ? this.engine.free(NEW) : ''), node: { addr, key: info.devKey, elements: info.elements, ready: false } }, this.now()); link.sync(); this.seen.delete(id); this.dirty();
         await link.close(); onStep('조명을 설정하는 중'); await this.configure(lid, id, onStep);
         return this.engine.light(lid);
       } catch (e) {

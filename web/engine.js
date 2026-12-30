@@ -32,6 +32,18 @@
     light(id) { return this.lights.find(l => l.id === id); }
     mark() { const p = this.p, s = p.scenes[p.at]; this.undo.push({ ...copy(this.values), _at: { p: p.id, s: s ? s.id : null } }); if (this.undo.length > 40) this.undo.shift(); }
 
+    // 지우거나 덮어쓴 항목도 되돌리기로 살릴 수 있게 남겨 둡니다.
+    keep(key, id) { const p = this.p, list = key === 'props' ? p.plot.props : p[key], at = list.findIndex(x => x.id === id); if (at < 0) return; this.undo.push({ _bin: { id: uid(), p: p.id, key, at, item: copy(list[at]), on: key === 'scenes' && p.at === at } }); if (this.undo.length > 40) this.undo.shift(); }
+    revive({ p, key, at, item, on }) {
+      const q = this.projects.find(o => o.id === p); if (!q) return; const list = key === 'props' ? q.plot.props : q[key], cur = q.scenes[q.at], j = list.findIndex(x => x.id === item.id);
+      if (key === 'groups') { item.ids = item.ids.filter(i => this.light(i)); if (!item.ids.length) return; }
+      if (j >= 0) list[j] = item; else list.splice(Math.min(at, list.length), 0, item);
+      if (key === 'scenes') q.at = on && (j === q.at || !cur) ? list.indexOf(item) : list.indexOf(cur);
+    }
+    // 같은 이름이 있으면 뒤에 번호를 붙입니다. auto는 사용자가 정하지 않고 앱이 붙인 이름인지 봅니다.
+    free(name, skip) { const has = n => this.lights.some(l => l.id !== skip && l.name === n); let n = name; for (let i = 2; has(n); i++) n = `${name} ${i}`; return n; }
+    auto(name, model) { const m = MODELS[model].name; return name === m || name.startsWith(m + ' ') && /^\d+$/.test(name.slice(m.length + 1)); }
+
     clean(l, v, p) {
       const o = Object.assign({}, v);
       if ('on' in p) o.on = !!p.on;
@@ -64,7 +76,7 @@
           if (c.start) this.mark();
           for (const [id, v] of Object.entries(c.map)) { const l = this.light(id); if (l) { delete this.fades[id]; this.values[id] = this.clean(l, this.values[id], v); } }
           break;
-        case 'undo': { const v = this.undo.pop(); if (v) for (const l of this.lights) if (v[l.id]) { delete this.fades[l.id]; this.values[l.id] = v[l.id]; } if (v && v._at.p === p.id) p.at = p.scenes.findIndex(s => s.id === v._at.s); if (v && v._master != null) this.master = v._master; break; } // 씬 위치와 전체 밝기도 함께 되돌립니다
+        case 'undo': { const i = c.bin ? this.undo.findIndex(u => u._bin && u._bin.id === c.bin) : this.undo.length - 1, v = i < 0 ? null : this.undo.splice(i, 1)[0]; if (v && v._bin) { this.revive(v._bin); break; } if (v) for (const l of this.lights) if (v[l.id]) { delete this.fades[l.id]; this.values[l.id] = v[l.id]; } if (v && v._at.p === p.id) p.at = p.scenes.findIndex(s => s.id === v._at.s); if (v && v._master != null) this.master = v._master; break; } // 씬 위치와 전체 밝기도 함께 되돌립니다
         case 'master': this.master = Math.round(num(c.v, 0, 100, this.master)); break;
         case 'blackout': this.blackout = !!c.v; break;
         case 'solo': this.solo = c.ids && ids(c.ids).length ? ids(c.ids) : null; break;
@@ -72,30 +84,30 @@
         case 'ab.go': if (!this.ab[c.k]) throw new Error('먼저 이 자리에 지금 상태를 저장하세요.'); this.recall(this.ab[c.k], 0, now); break;
 
         case 'scene.save':
-          if (c.id) need(p.scenes, c.id).values = copy(this.values);
+          if (c.id) { const s = need(p.scenes, c.id); this.keep('scenes', c.id); s.values = copy(this.values); }
           else p.scenes.push({ id: uid(), name: text(c.name, '씬 ' + (p.scenes.length + 1)), fade: num(c.fade, 0, 60, 0), note: '', values: copy(this.values) });
           break;
         case 'scene.edit': { const s = need(p.scenes, c.id); s.name = text(c.name, s.name); s.fade = num(c.fade, 0, 60, s.fade); s.note = text(c.note, '', 200); break; }
         case 'scene.move': { const i = p.scenes.findIndex(s => s.id === c.id), j = i + c.by; if (i < 0 || j < 0 || j >= p.scenes.length) break; const on = p.scenes[p.at]; p.scenes.splice(j, 0, p.scenes.splice(i, 1)[0]); p.at = p.scenes.indexOf(on); break; }
-        case 'scene.del': { const on = p.scenes[p.at]; need(p.scenes, c.id); p.scenes = p.scenes.filter(s => s.id !== c.id); p.at = p.scenes.indexOf(on); break; }
+        case 'scene.del': { const on = p.scenes[p.at]; need(p.scenes, c.id); this.keep('scenes', c.id); p.scenes = p.scenes.filter(s => s.id !== c.id); p.at = p.scenes.indexOf(on); break; }
         case 'scene.go': { const s = need(p.scenes, c.id); this.recall(s.values, num(c.fade, 0, 60, s.fade), now); p.at = p.scenes.indexOf(s); break; }
         case 'cue': { const i = p.at + c.by; if (!p.scenes[i]) throw new Error(c.by > 0 ? '마지막 씬입니다.' : '첫 씬입니다.'); this.recall(p.scenes[i].values, p.scenes[i].fade, now); p.at = i; break; }
 
         case 'group.save': { const g = ids(c.ids); if (!g.length) throw new Error('그룹에 넣을 조명을 먼저 선택하세요.'); p.groups.push({ id: uid(), name: text(c.name, '그룹 ' + (p.groups.length + 1)), ids: g }); break; }
         case 'group.edit': { const g = need(p.groups, c.id); g.name = text(c.name, g.name); if (c.ids && ids(c.ids).length) g.ids = ids(c.ids); break; }
-        case 'group.del': p.groups = p.groups.filter(g => g.id !== c.id); break;
+        case 'group.del': this.keep('groups', c.id); p.groups = p.groups.filter(g => g.id !== c.id); break;
 
         case 'slate': p.slate = { scene: text(c.scene, p.slate.scene, 12), cut: text(c.cut, p.slate.cut, 12), take: Math.round(num(c.take, 1, 999, p.slate.take)) }; break;
         case 'take.save': p.takes.unshift({ id: uid(), ...p.slate, note: text(c.note, '', 300), ok: !!c.ok, time: c.time || Date.now(), master: this.master, values: copy(this.values) }); p.slate = { ...p.slate, take: Math.min(999, p.slate.take + 1) }; break;
         case 'take.edit': { const k = need(p.takes, c.id); if ('note' in c) k.note = text(c.note, '', 300); if ('ok' in c) k.ok = !!c.ok; break; }
-        case 'take.del': p.takes = p.takes.filter(k => k.id !== c.id); break;
+        case 'take.del': this.keep('takes', c.id); p.takes = p.takes.filter(k => k.id !== c.id); break;
         case 'take.go': { const k = need(p.takes, c.id); const was = this.master; this.recall(k.values, 0, now); this.undo[this.undo.length - 1]._master = was; this.master = k.master; break; }
 
         case 'plot.light': if (this.light(c.id)) p.plot.pos[c.id] = { x: num(c.x, 0, 1, .5), y: num(c.y, 0, 1, .5), r: Math.round(num(c.r, -720, 720, 90)) % 360 }; break;
         case 'plot.add': p.plot.props.push({ id: uid(), kind: c.kind, x: num(c.x, 0, 1, .5), y: num(c.y, 0, 1, .5), r: 0, name: text(c.name, '', 12) }); break;
         case 'plot.prop': { const o = need(p.plot.props, c.id); o.x = num(c.x, 0, 1, o.x); o.y = num(c.y, 0, 1, o.y); o.r = Math.round(num(c.r, -720, 720, o.r)) % 360; if ('name' in c) o.name = text(c.name, '', 12); break; }
         case 'plot.room': if (p.plot.room) p.plot.room.off = !c.v; break;
-        case 'plot.del': p.plot.props = p.plot.props.filter(o => o.id !== c.id); break;
+        case 'plot.del': this.keep('props', c.id); p.plot.props = p.plot.props.filter(o => o.id !== c.id); break;
 
         case 'color.save': { const v = this.values[c.id]; if (!v) break; const k = v.mode === 'hsi' ? { mode: 'hsi', hue: v.hue, sat: v.sat } : { mode: 'cct', cct: v.cct, gm: v.gm }; if (!this.palette.some(x => ['mode', 'hue', 'sat', 'cct', 'gm'].every(q => x[q] === k[q]))) this.palette.unshift({ id: uid(), ...k }); this.palette = this.palette.slice(0, 24); break; }
         case 'color.del': this.palette = this.palette.filter(k => k.id !== c.id); break;
@@ -127,14 +139,22 @@
 
         case 'light.add': {
           const m = MODELS[c.model]; if (!m) throw new Error('조명 기종을 선택하세요.');
-          const l = { id: c.id || uid(), model: c.model, brand: m.brand, name: text(c.name, m.name), cct: m.cct, color: m.color, gm: m.gm, watt: m.watt, circuit: this.circuits[0].id, node: c.node || null, flipGm: false, dim100: !!m.dim100 }; if (c.tags) l.tags = c.tags; if (c.unsure) l.unsure = true; else this.learn(l);
+          const l = { id: c.id || uid(), model: c.model, brand: m.brand, name: text(c.name, this.free(m.name)), cct: m.cct, color: m.color, gm: m.gm, watt: m.watt, circuit: this.circuits[0].id, node: c.node || null, flipGm: false, dim100: !!m.dim100 }; if (c.tags) l.tags = c.tags; if (c.unsure) l.unsure = true; else this.learn(l);
           this.lights.push(l); this.values[l.id] = this.clean(l, base(), c.value || {}); if (l.cct) this.values[l.id].cct = clamp(this.values[l.id].cct, ...l.cct);
           break;
         }
-        case 'light.edit': { const l = need(this.lights, c.id), m = MODELS[c.model], old = MODELS[l.model]; if (m && m.brand === l.brand && (c.sure || c.model !== l.model)) { delete l.unsure; if (c.model === l.model) this.learn(l); } if (m && c.model !== l.model) { if (m.brand !== l.brand) throw new Error('같은 제조사의 기종으로만 바꿀 수 있습니다.'); if (l.name === old.name) { l.name = m.name; if (c.name === old.name) c = { ...c, name: m.name }; } if (l.watt === old.watt) l.watt = m.watt; Object.assign(l, { model: c.model, cct: m.cct, color: m.color, gm: m.gm }); const v = this.values[l.id] = this.clean(l, this.values[l.id], {}); if (l.cct) v.cct = clamp(v.cct, ...l.cct); if (v.mode === 'hsi' && !l.color) v.mode = 'cct'; if (v.fx && !m.fx.includes(v.fx)) v.fx = null; this.learn(l); } l.name = text(c.name, l.name); if ('watt' in c) l.watt = num(c.watt, 0, 20000, l.watt); if ('circuit' in c && this.circuits.some(o => o.id === c.circuit)) l.circuit = c.circuit; if ('flipGm' in c) l.flipGm = !!c.flipGm; if ('dim100' in c) l.dim100 = !!c.dim100; if (m && old !== MODELS[l.model] && m.dim100) l.dim100 = true; break; }
+        case 'light.edit': { const l = need(this.lights, c.id), m = MODELS[c.model], old = MODELS[l.model]; if (m && m.brand === l.brand && (c.sure || c.model !== l.model)) { delete l.unsure; if (c.model === l.model) this.learn(l); } if (m && c.model !== l.model) { if (m.brand !== l.brand) throw new Error('같은 제조사의 기종으로만 바꿀 수 있습니다.'); if (this.auto(l.name, l.model)) { const was = l.name; l.name = this.free(m.name, l.id); if (c.name === was) c = { ...c, name: l.name }; } if (l.watt === old.watt) l.watt = m.watt; Object.assign(l, { model: c.model, cct: m.cct, color: m.color, gm: m.gm }); const v = this.values[l.id] = this.clean(l, this.values[l.id], {}); if (l.cct) v.cct = clamp(v.cct, ...l.cct); if (v.mode === 'hsi' && !l.color) v.mode = 'cct'; if (v.fx && !m.fx.includes(v.fx)) v.fx = null; this.learn(l); } l.name = text(c.name, l.name); if ('watt' in c) l.watt = num(c.watt, 0, 20000, l.watt); if ('circuit' in c && this.circuits.some(o => o.id === c.circuit)) l.circuit = c.circuit; if ('flipGm' in c) l.flipGm = !!c.flipGm; if ('dim100' in c) l.dim100 = !!c.dim100; if (m && old !== MODELS[l.model] && m.dim100) l.dim100 = true; break; }
         case 'light.move': { const i = this.lights.findIndex(l => l.id === c.id), j = i + c.by; if (i >= 0 && j >= 0 && j < this.lights.length) this.lights.splice(j, 0, this.lights.splice(i, 1)[0]); break; }
+        case 'light.order': { const at = new Map(c.ids.map((id, i) => [id, i])); this.lights = this.lights.map((l, i) => [at.has(l.id) ? at.get(l.id) : 1e6 + i, l]).sort((a, b) => a[0] - b[0]).map(x => x[1]); break; }
+        // 초기화하고 다시 등록한 조명(from)을 전에 쓰던 자리(id)에 잇습니다. 씬, 그룹, 배치도는 자리에 딸려 있어 그대로 남고, 지금 빛은 바꾸지 않습니다.
+        case 'light.rejoin': {
+          const o = need(this.lights, c.id), n = need(this.lights, c.from); if (o === n || o.brand !== n.brand) throw new Error('같은 제조사의 조명만 이을 수 있습니다.');
+          if (!n.unsure) { if (n.model !== o.model) this.do({ t: 'light.edit', id: o.id, model: n.model }, now); delete o.unsure; }
+          o.node = n.node; if (n.tags) o.tags = n.tags; delete this.fades[o.id]; this.values[o.id] = this.clean(o, this.values[o.id], this.values[n.id]); if (!o.unsure) this.learn(o);
+          this.do({ t: 'light.del', id: n.id }, now); break;
+        }
         case 'light.del':
-          this.lights = this.lights.filter(l => l.id !== c.id); delete this.values[c.id]; delete this.fades[c.id]; if (this.solo) this.do({ t: 'solo', ids: this.solo }, now);
+          this.lights = this.lights.filter(l => l.id !== c.id); delete this.values[c.id]; delete this.fades[c.id]; delete this.ident[c.id]; if (this.solo) this.do({ t: 'solo', ids: this.solo }, now);
           for (const q of this.projects) { q.groups.forEach(g => { g.ids = g.ids.filter(i => i !== c.id); }); q.groups = q.groups.filter(g => g.ids.length); delete q.plot.pos[c.id]; }
           break;
         case 'identify': need(this.lights, c.id); this.ident[c.id] = now; break;
