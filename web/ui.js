@@ -129,43 +129,53 @@
   // ── 배치도 ──
   // 배치도만 확대합니다. k는 배율, x·y는 밀린 거리(px). 조명 표시는 커지지 않고 사이가 벌어집니다. 저장하지 않습니다.
   const Z = { k: 1, x: 0, y: 0 };
+  // 배치도가 차지하는 크기(배율 1일 때, px). 벽이 있는 도면은 비율을 지키고, 없으면 화면을 다 씁니다.
+  function area() { const s = $('#stage'), W = s.clientWidth, H = s.clientHeight, a = E.p.plot.room && E.p.plot.room.ratio; return a ? { W: Math.min(W, H * a), H: Math.min(H, W / a) } : { W, H }; }
   function zoom(k, cx, cy, dx = 0, dy = 0) {
-    const s = $('#stage'), W = s.clientWidth, H = s.clientHeight, was = Z.k; Z.k = Math.min(4, Math.max(1, k)); if (Z.k < 1.02) Z.k = 1;
-    Z.x = Math.min(0, Math.max(W - W * Z.k, cx + dx - (cx - Z.x) * Z.k / was)); Z.y = Math.min(0, Math.max(H - H * Z.k, cy + dy - (cy - Z.y) * Z.k / was));
-    s.style.setProperty('--z', Z.k); s.style.setProperty('--x', Z.x + 'px'); s.style.setProperty('--y', Z.y + 'px');
+    const s = $('#stage'), { W, H } = area(), was = Z.k; Z.k = Math.min(4, Math.max(1, k)); if (Z.k < 1.02) Z.k = 1;
+    // 화면보다 크면 빈 곳이 보이지 않게 밀고, 작으면 가운데에 둡니다.
+    const hold = (v, all, size) => size > all ? Math.min(0, Math.max(all - size, v)) : (all - size) / 2; Z.x = hold(cx + dx - (cx - Z.x) * Z.k / was, s.clientWidth, W * Z.k); Z.y = hold(cy + dy - (cy - Z.y) * Z.k / was, s.clientHeight, H * Z.k);
+    s.style.setProperty('--w', W * Z.k + 'px'); s.style.setProperty('--h', H * Z.k + 'px'); s.style.setProperty('--z', Z.k); s.style.setProperty('--x', Z.x + 'px'); s.style.setProperty('--y', Z.y + 'px');
     const [less, now, more] = $$('#zoom button'); less.disabled = now.disabled = Z.k === 1; more.disabled = Z.k === 4; now.textContent = Math.round(Z.k * 100) + '%';
   }
   function drawPlot() {
     const P = E.p.plot, un = E.lights.filter(l => !P.pos[l.id]);
-    $('#plotbar').innerHTML = (un.length ? `<button data-do="place">배치 안 한 조명 ${un.length}대 놓기</button>` : '') + Object.entries(PROPS).filter(([k]) => k !== 'lamp').map(([k, n]) => `<button data-prop="${k}">+ ${n}</button>`).join('');
+    $('#plotbar').innerHTML = (un.length ? `<button data-do="place">배치 안 한 조명 ${un.length}대 놓기</button>` : '') + (P.room ? `<button data-do="room" aria-pressed="${!P.room.off}">벽·가구</button>` : '') + Object.entries(PROPS).filter(([k]) => k !== 'lamp').map(([k, n]) => `<button data-prop="${k}">+ ${n}</button>`).join(''); zoom(Z.k, 0, 0);
     const pin = (id, x, y, body, cls, name) => `<button class="pin ${cls}" data-pin="${esc(id)}" style="left:${x * 100}%;top:${y * 100}%" aria-pressed="false" aria-label="${esc(name)}">${body}<span>${esc(name)}</span></button>`;
     $('#pins').innerHTML = P.props.map(o => pin(o.id, o.x, o.y, `<u style="transform:rotate(${o.r}deg)">${ic(o.kind)}</u>`, 'prop', o.name)).join('') + E.lights.filter(l => P.pos[l.id]).map(l => pin(l.id, P.pos[l.id].x, P.pos[l.id].y, '<u></u>', '', l.name)).join('');
     if (!pick || !(P.pos[pick] || P.props.some(o => o.id === pick))) pick = null; $('#rot').innerHTML = ic('rot'); beams();
   }
   // 지금 보이는 곳에서 가운데와 가장 가까운 빈자리. 빈자리가 없으면 가장 덜 붐비는 곳입니다.
   function spot() {
-    const s = $('#stage'), W = s.clientWidth, H = s.clientHeight, P = E.p.plot, used = [...Object.values(P.pos), ...P.props].map(o => [Z.x + o.x * W * Z.k, Z.y + o.y * H * Z.k]); used.push([W - 36, H - 36]);
-    let best = null; for (let y = 40; y <= H - 50; y += 12) for (let x = 40; x <= W - 40; x += 12) { const room = Math.min(1, ...used.map(([a, b]) => Math.max(Math.abs(a - x) / 72, Math.abs(b - y) / 60))), far = Math.hypot(x - W / 2, y - H / 2); if (!best || room > best.room || room === best.room && far < best.far) best = { x, y, room, far }; }
-    return best ? { x: (best.x - Z.x) / (W * Z.k), y: (best.y - Z.y) / (H * Z.k) } : {};
+    const s = $('#stage'), W = s.clientWidth, H = s.clientHeight, A = area(), w = A.W * Z.k, h = A.H * Z.k, P = E.p.plot, used = [...Object.values(P.pos), ...P.props].map(o => [Z.x + o.x * w, Z.y + o.y * h]); used.push([W - 36, H - 36]);
+    let best = null; for (let y = Math.max(40, Z.y); y <= Math.min(H - 50, Z.y + h); y += 12) for (let x = Math.max(40, Z.x); x <= Math.min(W - 40, Z.x + w); x += 12) { const room = Math.min(1, ...used.map(([a, b]) => Math.max(Math.abs(a - x) / 72, Math.abs(b - y) / 60))), far = Math.hypot(x - W / 2, y - H / 2); if (!best || room > best.room || room === best.room && far < best.far) best = { x, y, room, far }; }
+    return best ? { x: (best.x - Z.x) / w, y: (best.y - Z.y) / h } : {};
   }
   // 겹치는 소품 이름은 감춥니다. 확대해서 사이가 벌어지거나 고르면 나옵니다. 조명 이름은 늘 보입니다.
   function thin() {
-    const s = $('#stage'), W = s.clientWidth * Z.k, H = s.clientHeight * Z.k, P = E.p.plot, put = [], late = [], hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    const A = area(), W = A.W * Z.k, H = A.H * Z.k, P = E.p.plot, put = [], late = [], hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
     for (const p of $$('#pins .pin')) { const id = p.dataset.pin, l = P.pos[id], o = l || P.props.find(x => x.id === id), t = p.lastChild; if (!o) continue; const x = o.x * W, y = o.y * H, w = (t._w = t._w || t.offsetWidth) / 2, box = [x - w, y + 17, x + w, y + 32]; put.push([x - 12, y - 12, x + 12, y + 12, id]); if (l || pick === id) { put.push([...box, id]); t.classList.remove('mute'); } else late.push([box, t, id]); }
     for (const [box, t, id] of late) { const no = put.some(q => q[4] !== id && hit(box, q)); t.classList.toggle('mute', no); if (!no) put.push([...box, id]); }
   }
   // 불러온 배치가 화면에 차게 맞춥니다.
   function fitPlot() {
-    zoom(1, 0, 0); const s = $('#stage'), W = s.clientWidth, H = s.clientHeight, a = [...Object.values(E.p.plot.pos), ...E.p.plot.props]; if (!W || !a.length) return;
+    zoom(1, 0, 0); if (E.p.plot.room) return beams(); const s = $('#stage'), W = s.clientWidth, H = s.clientHeight, a = [...Object.values(E.p.plot.pos), ...E.p.plot.props]; if (!W || !a.length) return;
     const X = a.map(o => o.x * W), Y = a.map(o => o.y * H), x0 = Math.min(...X) - 36, x1 = Math.max(...X) + 36, y0 = Math.min(...Y) - 30, y1 = Math.max(...Y) + 44, k = Math.min(3, W / (x1 - x0), H / (y1 - y0)), x = (x0 + x1) / 2, y = (y0 + y1) / 2; if (k > 1.1) zoom(k, x, y, W / 2 - x, H / 2 - y); beams();
   }
-  function handle() { const P = E.p.plot, o = P.pos[pick] || P.props.find(x => x.id === pick), b = $('#rot'), s = $('#stage'); b.hidden = !o; if (!o) return; const a = o.r * Math.PI / 180; b.style.left = Z.x + o.x * s.clientWidth * Z.k + Math.cos(a) * 64 + 'px'; b.style.top = Z.y + o.y * s.clientHeight * Z.k + Math.sin(a) * 64 + 'px'; }
+  function handle() { const P = E.p.plot, o = P.pos[pick] || P.props.find(x => x.id === pick), b = $('#rot'), A = area(); b.hidden = !o; if (!o) return; const a = o.r * Math.PI / 180; b.style.left = Z.x + o.x * A.W * Z.k + Math.cos(a) * 64 + 'px'; b.style.top = Z.y + o.y * A.H * Z.k + Math.sin(a) * 64 + 'px'; }
+  // 벽과 가구. 밀거나 확대하거나 도면이 바뀔 때만 다시 그립니다.
+  let drawn = '';
+  function floor(r) {
+    const s = $('#stage'), c = $('#room'), P = E.p.plot, R = P.room && !P.room.off ? P.room : null, A = area(), W = Math.round(s.clientWidth * r), H = Math.round(s.clientHeight * r), at = [Z.x, Z.y, A.W * Z.k, A.H * Z.k], key = R ? JSON.stringify([E.cur, W, H, at, P.pos, P.props.map(o => [o.x, o.y])]) : 'x' + W + H;
+    if (key === drawn && c._r === R) return; drawn = key; c._r = R; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, s.clientWidth, s.clientHeight);
+    if (R) LRRoom.draw(g, R, { x: at[0], y: at[1], w: at[2], h: at[3] }, [...Object.values(P.pos), ...P.props].map(o => { const x = at[0] + o.x * at[2], y = at[1] + o.y * at[3]; return [x - 24, y - 14, x + 24, y + 32]; }));
+  }
   function beams() {
-    const s = $('#stage'), c = $('#beams'), W = s.clientWidth, H = s.clientHeight, r = Math.min(2, devicePixelRatio || 1); if (!W) return;
+    const s = $('#stage'), c = $('#beams'), W = s.clientWidth, H = s.clientHeight, r = Math.min(2, devicePixelRatio || 1), A = area(); if (!W) return; floor(r);
     if (c.width !== Math.round(W * r) || c.height !== Math.round(H * r)) { c.width = Math.round(W * r); c.height = Math.round(H * r); }
     const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H); g.globalCompositeOperation = 'lighter';
     for (const l of E.lights) {
-      const q = E.p.plot.pos[l.id], o = out[l.id] && out[l.id].show; if (!q || !o || !o.on) continue; const x = Z.x + q.x * W * Z.k, y = Z.y + q.y * H * Z.k, R = Z.k * Math.min(W, H) * (.35 + .5 * Math.sqrt(o.int / 100)), a = q.r * Math.PI / 180, w = /pt|f21|b7/.test(l.model) ? 1.2 : .42, f = g.createRadialGradient(x, y, 0, x, y, R);
+      const q = E.p.plot.pos[l.id], o = out[l.id] && out[l.id].show; if (!q || !o || !o.on) continue; const x = Z.x + q.x * A.W * Z.k, y = Z.y + q.y * A.H * Z.k, R = Z.k * Math.min(A.W, A.H) * (.35 + .5 * Math.sqrt(o.int / 100)), a = q.r * Math.PI / 180, w = /pt|f21|b7/.test(l.model) ? 1.2 : .42, f = g.createRadialGradient(x, y, 0, x, y, R);
       g.globalAlpha = (.12 + .5 * o.int / 100) * (sel.has(l.id) ? 1 : .6); f.addColorStop(0, lamp(l, o)); f.addColorStop(1, 'transparent'); g.fillStyle = f; g.beginPath(); g.moveTo(x, y); g.arc(x, y, R, a - w, a + w); g.fill();
     }
     g.globalAlpha = 1; for (const p of $$('#pins .pin')) { const id = p.dataset.pin, l = E.light(id); p.setAttribute('aria-pressed', sel.has(id) || pick === id); if (l && out[id]) { const o = out[id].show; p.firstChild.style.setProperty('--c', o.on ? lamp(l, o) : '#292b2f'); } } thin(); handle();
@@ -393,7 +403,7 @@
   }
   function pairPlan(p) {
     const old = E.projects.find(o => o.plan && o.plan.src === p.src), map = Plan.match(p, E.lights, old && old.plan.map), look = q => [q.int == null ? '밝기 없음(50%로 넣음)' : q.int + '%', q.mode === 'hsi' ? `색상 ${q.hue || 0}° 채도 ${q.sat == null ? 80 : q.sat}` : q.cct ? q.cct + 'K' : ''].filter(Boolean).join(' ');
-    dialog(`<h2>조명 연결</h2><p>${esc([p.project, p.scene].filter(Boolean).join(' · '))}. 도면의 조명이 실제로 어느 조명인지 고르세요. 연결하지 않은 조명은 배치도에 표시만 됩니다.</p>${E.lights.length ? '' : '<p class="warn">등록된 조명이 없어 배치도만 만듭니다. 조명을 등록한 뒤 같은 코드를 다시 불러오면 연결할 수 있습니다.</p>'}${p.lights.map((q, i) => `<div class="f"><label for="q-m${i}">${esc(q.name)} · ${esc(look(q))}</label><select id="q-m${i}"><option value="">연결 안 함</option>${E.lights.map(l => `<option value="${esc(l.id)}" ${map[q.id] === l.id ? 'selected' : ''}>${esc(l.name)}${l.name === MODELS[l.model].name ? '' : ` (${esc(MODELS[l.model].name)})`}</option>`).join('')}</select></div>`).join('')}${old ? `<p>전에 불러온 '${esc(old.name)}'의 배치를 새 도면으로 바꿉니다.</p><label class="ck"><input type="checkbox" id="q-vals"> 씬의 밝기와 색도 도면 값으로 바꾸기</label>` : '<p>만들어진 씬을 누르면 연결한 조명은 도면 값으로 켜지고, 도면에 없는 조명은 꺼집니다.</p>'}<div class="act"><button class="go" id="q-ok">불러오기</button><button data-close>취소</button></div>`);
+    dialog(`<h2>조명 연결</h2><p>${esc([p.project, p.scene].filter(Boolean).join(' · '))}. 도면의 조명이 실제로 어느 조명인지 고르세요. 연결하지 않은 조명은 배치도에 표시만 됩니다.</p>${E.lights.length ? '' : '<p class="warn">등록된 조명이 없어 배치도만 만듭니다. 조명을 등록한 뒤 같은 도면을 다시 불러오면 연결할 수 있습니다.</p>'}${p.room && p.room.walls.length + p.room.shapes.length ? `<p>벽 ${p.room.walls.length}개와 가구·장비 ${p.room.shapes.length}개도 배치도에 그립니다.</p>` : ''}${p.lights.map((q, i) => `<div class="f"><label for="q-m${i}">${esc(q.name)} · ${esc(look(q))}</label><select id="q-m${i}"><option value="">연결 안 함</option>${E.lights.map(l => `<option value="${esc(l.id)}" ${map[q.id] === l.id ? 'selected' : ''}>${esc(l.name)}${l.name === MODELS[l.model].name ? '' : ` (${esc(MODELS[l.model].name)})`}</option>`).join('')}</select></div>`).join('')}${old ? `<p>전에 불러온 '${esc(old.name)}'의 배치를 새 도면으로 바꿉니다.</p><label class="ck"><input type="checkbox" id="q-vals"> 씬의 밝기와 색도 도면 값으로 바꾸기</label>` : '<p>만들어진 씬을 누르면 연결한 조명은 도면 값으로 켜지고, 도면에 없는 조명은 꺼집니다.</p>'}<div class="act"><button class="go" id="q-ok">불러오기</button><button data-close>취소</button></div>`);
     $('#q-ok').onclick = () => {
       const m = {}; p.lights.forEach((q, i) => { const v = $('#q-m' + i).value; if (v) m[q.id] = v; });
       const s = $('.view:not([hidden])').getBoundingClientRect(), f = Plan.fit(p, s.width / Math.max(200, s.height - 60)), n = Object.keys(m).length, dull = p.lights.filter(q => m[q.id] && q.mode === 'hsi' && !E.light(m[q.id]).color).length;
@@ -430,6 +440,7 @@
     rescene: () => { const s = E.p.scenes[E.p.at]; dialog(`<h2>'${esc(s.name)}' 바꾸기</h2><p>저장한 씬을 지금 조명으로 바꿉니다. 이전 내용은 되돌릴 수 없습니다.</p><div class="act"><button class="go" data-x="ok">바꾸기</button><button data-close data-first>취소</button></div>`); D.querySelector('[data-x=ok]').onclick = () => { run({ t: 'scene.save', id: s.id }); D.close(); toast(`'${s.name}'을 지금 조명으로 바꿨습니다.`); }; },
     full: () => run({ t: 'master', v: 100 }), renew, later: () => { skipped = news.next; draw(); toast('더보기의 버전에서 언제든 새로고침할 수 있습니다.'); }, unsolo: () => run({ t: 'solo' }), group: () => sel.size ? form('그룹 만들기', field('q-name', '이름', '그룹 ' + (E.p.groups.length + 1)) + `<p>${picked().map(l => esc(l.name)).join(', ')}</p>`, () => run({ t: 'group.save', name: $('#q-name').value, ids: [...sel] })) : toast('그룹에 넣을 조명을 먼저 선택하세요.'),
     keep: () => { const l = picked().find(x => tab === 'hsi' || E.values[x.id].mode === 'hsi' ? x.color : x.cct); if (l && run({ t: 'color.save', id: l.id }, true)) { panel(); toast('내 색에 저장했습니다. 길게 누르면 지울 수 있습니다.'); } }, photo,
+    room: () => run({ t: 'plot.room', v: E.p.plot.room.off }),
     place: () => { const u = E.lights.filter(l => !E.p.plot.pos[l.id]); u.forEach((l, i) => run({ t: 'plot.light', id: l.id, x: .12 + .19 * (i % 5), y: .12 + .14 * Math.floor(i / 5), r: 90 }, true)); draw(); },
     scene: () => form('씬 저장', field('q-name', '이름', '씬 ' + (E.p.scenes.length + 1)) + fadeSel(0), () => run({ t: 'scene.save', name: $('#q-name').value, fade: $('#q-fade').value })),
     report: () => give('조명 기록', `${E.p.name.replace(/[^\p{L}\p{N} _-]/gu, '')}-조명기록-${today()}.txt`, E.report()), circ: () => editCircuit(), night: () => run({ t: 'settings', v: { night: !E.settings.night } }), fxmode: () => run({ t: 'settings', v: { builtinFx: !E.settings.builtinFx } }),

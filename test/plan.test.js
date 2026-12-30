@@ -34,4 +34,10 @@ load(e, p2, { [L2]: 'b' }, true); ok('고르면 밝기와 색도 도면 값으�
 // 색을 못 내는 조명, 색온도 고정 조명
 { const q = engine(), c = P.read(make({ src: 's', lights: [{ id: '1', name: 'x', mode: 'hsi', hue: 200, sat: 90, int: 40 }, { id: '2', name: 'y', mode: 'hsi', hue: 200, sat: 90, int: 40 }, { id: '3', name: 'z', cct: 3200, int: 0 }] })); load(q, c, { 1: 'b', 2: 'a', 3: 'c' }); const v = q.p.scenes[0].values; ok('기종이 할 수 있는 값만', v.b.mode === 'hsi' && v.b.hue === 200 && v.a.mode === 'cct' && v.c.cct === 5600 && !v.c.on); }
 { const q = new Engine(copy(e.save())); ok('저장했다 열어도 다시 불러오기가 이어짐', q.p.plan.src === p.src && q.p.scenes.length === 1); }
+// 벽과 가구
+{ const raw = { project: { id: 'p', name: 'P' }, scene: { id: 's', name: 'S' }, walls: [{ x1: 0, y1: 0, x2: 400, y2: 0 }, { x1: 'x' }], items: [{ id: 'l', type: 'light', x: 0, y: 200, label: 'Key' }, { id: 'b', type: 'bed', x: 200, y: 100, rot: 90 }, { id: 'q', type: 'custom', icon: 'furn', x: 50, y: 50, label: '선반' }, { id: 'z', type: 'custom', x: 60, y: 60, label: '상자' }] };
+  const r = P.from(raw), q = engine(); ok('모르는 물건도 빠뜨리지 않음', r.room.shapes.map(s => s.kind).join() === 'bed,furn,prop' && r.room.walls.length === 1); load(q, P.fit(r, 1), { l: 'a' }); ok('배치도에 저장', q.p.plot.room.walls.length === 1 && !q.p.plot.room.off);
+  q.do({ t: 'plot.room', v: false }, 0); load(q, P.fit(r, 1), { l: 'a' }); ok('감춘 상태는 다시 불러와도 유지', q.p.plot.room.off === true); const old = new Engine(copy(q.save())); ok('저장했다 열어도 남음', old.p.plot.room.shapes.length === 3);
+  const code = { ...r, room: undefined }; load(q, code, { l: 'a' }); ok('벽이 없는 코드로 다시 불러오면 어긋난 벽을 남기지 않음', !q.p.plot.room); q.do({ t: 'plot.room', v: true }, 0); n++;
+  const odd = P.read(make({ lights: [{ id: '1' }], room: { ux: 'x', walls: [null, { x1: 1e9 }], shapes: [{ kind: 7, w: -5, x: NaN }], paths: [[1], 'x', [{}, {}]] } })).room; ok('이상한 값은 범위 안으로', odd.walls[0].x1 === 2 && odd.shapes[0].w === 1 && odd.shapes[0].x === 0 && odd.paths.length === 1); }
 console.log(`도면 불러오기 ${n}개 통과`);

@@ -94,6 +94,7 @@
         case 'plot.light': if (this.light(c.id)) p.plot.pos[c.id] = { x: num(c.x, 0, 1, .5), y: num(c.y, 0, 1, .5), r: Math.round(num(c.r, -720, 720, 90)) % 360 }; break;
         case 'plot.add': p.plot.props.push({ id: uid(), kind: c.kind, x: num(c.x, 0, 1, .5), y: num(c.y, 0, 1, .5), r: 0, name: text(c.name, '', 12) }); break;
         case 'plot.prop': { const o = need(p.plot.props, c.id); o.x = num(c.x, 0, 1, o.x); o.y = num(c.y, 0, 1, o.y); o.r = Math.round(num(c.r, -720, 720, o.r)) % 360; if ('name' in c) o.name = text(c.name, '', 12); break; }
+        case 'plot.room': if (p.plot.room) p.plot.room.off = !c.v; break;
         case 'plot.del': p.plot.props = p.plot.props.filter(o => o.id !== c.id); break;
 
         case 'color.save': { const v = this.values[c.id]; if (!v) break; const k = v.mode === 'hsi' ? { mode: 'hsi', hue: v.hue, sat: v.sat } : { mode: 'cct', cct: v.cct, gm: v.gm }; if (!this.palette.some(x => ['mode', 'hue', 'sat', 'cct', 'gm'].every(q => x[q] === k[q]))) this.palette.unshift({ id: uid(), ...k }); this.palette = this.palette.slice(0, 24); break; }
@@ -115,6 +116,7 @@
           for (const id of Object.values(was)) delete o.plot.pos[id];
           for (const k of hit) o.plot.pos[map[k.id]] = { x: k.x, y: k.y, r: k.r };
           o.plot.props = o.plot.props.filter(q => !q.plan).concat(plan.props.map(q => ({ id: uid(), kind: q.kind, x: q.x, y: q.y, r: q.r, name: q.name, plan: true })), plan.lights.filter(k => !map[k.id]).map(k => ({ id: uid(), kind: 'lamp', x: k.x, y: k.y, r: k.r, name: text(k.name, '', 12), plan: true })));
+          if (plan.room) o.plot.room = { ...plan.room, off: !!(o.plot.room && o.plot.room.off) }; else delete o.plot.room; // 자리의 기준이 달라 옛 벽을 남기면 어긋납니다
           let s = o.scenes.find(q => q.id === (o.plan && o.plan.scene)); const made = !s;
           if (!s && hit.length) { s = { id: uid(), name: text(plan.scene, '도면'), fade: 0, note: '', values: {} }; for (const l of this.lights) s.values[l.id] = this.clean(l, { ...base(), cct: l.cct ? clamp(5600, ...l.cct) : 5600 }, {}); o.scenes.push(s); }
           if (s) for (const k of hit) if (made || c.values || was[k.id] !== map[k.id]) { const l = this.light(map[k.id]), v = { ...base(), cct: l.cct ? clamp(5600, ...l.cct) : 5600 }; s.values[l.id] = this.clean(l, v, k.value); }
