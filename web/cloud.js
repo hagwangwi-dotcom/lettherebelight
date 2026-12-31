@@ -1,4 +1,4 @@
-// BLOCKING 계정으로 로그인해 도면을 읽어 옵니다. 읽기만 하고, 조명 키나 리모컨의 내용은 보내지 않습니다.
+// BLOCKING 계정으로 로그인해 도면을 읽어 옵니다. 쓰는 것은 사용자가 '문제 보내기'를 눌렀을 때의 보고 하나뿐이고, 조명 키는 보내지 않습니다.
 // 비밀번호는 저장하지 않고, 로그인 유지에 쓰는 값(refresh)만 기기에 둡니다. 백업 파일에는 넣지 않습니다.
 (function (root) {
   'use strict';
@@ -51,6 +51,12 @@
       const u = this.user, id = await this.pass_(), headers = { authorization: 'Bearer ' + id, ...(body ? { 'content-type': 'application/json' } : {}) };
       try { return await this.ask(this.at.data + path, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers }); }
       catch (e) { if (e.http === 401 && !again) { this.pass = null; return this.read(path, body, true); } throw e.http === 401 ? this.gone(e, u) : e; }
+    }
+    // 문제 보고. 새 문서만 만듭니다. 필드는 BLOCKING firestore.rules의 rcreports와 같아야 합니다.
+    async report(id, o) {
+      const s = v => ({ stringValue: v }), at = this.at.data.replace(/^.*\/v1\//, ''); await this.pass_(); const u = this.user; if (!u) throw Object.assign(new Error('BLOCKING에 로그인하세요.'), { out: true });
+      try { await this.read(':commit', { writes: [{ update: { name: `${at}/rcreports/${id}`, fields: { uid: s(u.uid), ver: { integerValue: String(o.ver) }, said: s(o.said.slice(0, 1000)), body: s(o.body.slice(0, 30000)), done: { booleanValue: false } } }, updateTransforms: [{ fieldPath: 'ts', setToServerValue: 'REQUEST_TIME' }], currentDocument: { exists: false } }] }); }
+      catch (e) { if (/ALREADY_EXISTS/.test(e.code || '')) return; throw e; } // 답만 못 받고 이미 들어간 것
     }
     async list(path, only) {
       const all = []; let next = '';

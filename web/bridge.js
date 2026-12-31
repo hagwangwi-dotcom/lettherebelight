@@ -58,6 +58,8 @@
     load: async () => { if (port) return JSON.parse(await call('load', {}) || 'null'); if (web) return JSON.parse(localStorage.getItem(KEY)); try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } },
     save: async s => { if (port) return call('save', { text: s }); if (web) return localStorage.setItem(KEY, s); try { localStorage.setItem(KEY, s); } catch {} },
     share: (name, text) => port ? call('share', { name, text }) : Promise.reject(new Error('여기서는 공유 대신 복사를 쓰세요.')),
+    // 글을 바로 공유 창으로. 'copy'가 돌아오면 공유 창이 없는 브라우저입니다.
+    send: async (name, text) => { if (port) { await call('share', { name, text }); return 'share'; } if (!navigator.share) return 'copy'; try { await navigator.share({ title: name, text }); return 'share'; } catch (e) { return e.name === 'AbortError' ? 'cancel' : 'copy'; } },
     // 앱: 새 버전을 미리 받아 둡니다. 웹: 배포된 버전 번호만 보고, 새로고침하면 받습니다. 화면이 끝까지 열렸다고 알려야 이 버전을 계속 씁니다.
     ready: () => { if (port) call('page.ready', {}).catch(() => {}); },
     update: port ? { state: () => call('update.state', {}), check: () => call('update.check', {}), apply: () => call('update.apply', {}) } : web ? { check: async () => { const r = await fetch('version.json', { cache: 'no-store' }); if (!r.ok) throw new Error('버전 정보를 받지 못했습니다.'); const next = (await r.json()).build, build = +document.querySelector('meta[name=build]').content; return { build, next, state: next > build ? 'ready' : 'current' }; }, apply: async () => location.reload() } : null,

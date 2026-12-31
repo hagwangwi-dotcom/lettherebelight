@@ -17,6 +17,7 @@ module.exports = () => {
     if (/sendOobCode/.test(url)) return JSON.parse(body).email.startsWith('none') ? err(400, 'EMAIL_NOT_FOUND') : [200, { email: 'x' }];
     if (/\/token/.test(url)) return new URLSearchParams(body).get('refresh_token') === s.refresh ? [200, { id_token: 'id' + s.id, refresh_token: s.refresh, expires_in: '3600' }] : err(400, 'INVALID_REFRESH_TOKEN');
     if (headers.authorization !== 'Bearer id' + s.id) return err(401, 'Missing or invalid authentication.', 'UNAUTHENTICATED');
+    if (/:commit$/.test(url)) { if (s.noreport) return err(403, 'Missing or insufficient permissions.', 'PERMISSION_DENIED'); (s.reports = s.reports || []).push(JSON.parse(body).writes[0]); return [200, { writeResults: [{}] }]; }
     if (/:runQuery$/.test(url)) return [200, [...Object.entries(PJ).map(([id, o]) => ({ document: doc('projects/' + id, o) })), { readTime: 'x' }]];
     const u = new URL(url), path = decodeURIComponent(u.pathname.split('/documents/')[1]), all = COL[path], from = +u.searchParams.get('pageToken') || 0; if (!all) return err(403, 'Missing or insufficient permissions.', 'PERMISSION_DENIED');
     return [200, { documents: all.slice(from, from + 3).map(([id, o]) => doc(path + '/' + id, o)), ...(from + 3 < all.length ? { nextPageToken: '' + (from + 3) } : {}) }];
