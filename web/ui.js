@@ -1,7 +1,7 @@
 // 화면. 값은 엔진이, 통신은 허브가 맡고 여기서는 보여 주고 누르는 일만 합니다.
 (function () {
   'use strict';
-  const { Engine, FX, COLOR_FX, GELS, gel, rgbToHs, sample } = LREngine, { MODELS, BRANDS } = LRBrands, { Hub } = LRHub, { Cloud } = LRCloud, { Care, Warm } = LRCare, { Log, write } = LRReport, BR = LRBridge, Plan = LRPlan, Days = LRDays;
+  const { Engine, FX, COLOR_FX, GELS, gel, rgbToHs, sample } = LREngine, { MODELS, BRANDS } = LRBrands, { Hub } = LRHub, { Cloud } = LRCloud, { Care, Warm } = LRCare, { Log, write } = LRReport, BR = LRBridge, Plan = LRPlan, Days = LRDays, Shoot = LRShoot;
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], now = () => Date.now();
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const IC = { lights: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 1 3.6 10.8c-.7.6-1.1 1.3-1.1 2.2h-5c0-.9-.4-1.6-1.1-2.2A6 6 0 0 1 12 3z"/>', plot: '<path d="M4 4h16v16H4zM4 12h6M14 4v6M14 14v6h-0"/>', scenes: '<path d="M4 6h16M4 12h10M4 18h10M18 11l4 3.5-4 3.5z"/>', log: '<path d="M4 9h16v11H4zM4 9l2-5 15 1.500-1 3.500M10 4.500L8.500 9M15 5L13.500 9"/>', tools: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', undo: '<path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/>', lock: '<path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"/>', power: '<path d="M12 4v8M7 7.500a7 7 0 1 0 10 0"/>', dots: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>', rot: '<path d="M19 12a7 7 0 1 1-2.500-5.400M17 3v4h-4"/>', person: '<circle cx="12" cy="7" r="3.500"/><path d="M5 20c0-4 3-7 7-7s7 3 7 7"/>', camera: '<path d="M3 8h11v9H3zM14 11l6-3v9l-6-3"/>', table: '<path d="M4 7h16v10H4z"/>', window: '<path d="M4 4h16v16H4zM12 4v16M4 12h16"/>', lamp: '<path d="M4 8h9v8H4zM13 9l6-3v12l-6-3"/>', door: '<path d="M5 20V4M5 4a16 16 0 0 1 14 16H5"/>' };
@@ -9,7 +9,7 @@
   IC.zin = '<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L20 20M10.500 7.500v6M7.500 10.500h6"/>'; IC.zout = '<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L20 20M7.500 10.500h6"/>';
   IC.grip = '<path d="M5 8h14M5 12h14M5 16h14"/>'; IC.x = '<path d="M6 6l12 12M18 6L6 18"/>'; IC.more = '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'; IC.prev = '<path d="M15 5l-7 7 7 7"/>';
   const PROPS = { person: '인물', camera: '카메라', table: '가구', window: '창문', door: '문', lamp: '연결 안 한 조명' };
-  const cloud = new Cloud({ onChange: () => { if (!cloud.user) daily = null; if (E) store(); } }); let daily = null; // 마지막에 받은 일촬표. 백업에는 넣지 않고 로그아웃하면 지웁니다
+  const cloud = new Cloud({ onChange: () => { if (!cloud.user) daily = follow = null; if (E) store(); } }); let follow = null, daily = null; // 마지막에 받은 일촬표. 백업에는 넣지 않고 로그아웃하면 지웁니다
   let E, hub, out = {}, view = 'lights', sel = new Set(), tab = null, ratio = false, active = null, dirty = false, saveT, toastT, shape = '', pick = null, last = 0, gelOn = false, okTake = false, many = false, copied = null, tapped = {}, told = false, looked = false; // many: 여러 조명을 골라 관리하는 중, copied: 복사한 밝기와 색
 
   // 되돌리기 알림의 자리: 휴대폰에서는 조절판, 전체 밝기, '다음' 버튼을 가리지 않는 바로 위. 배치도의 확대 버튼도 비켜 갑니다.
@@ -20,7 +20,7 @@
   const jot = (k, m) => { const fresh = log.add(k, m, now()); try { localStorage.setItem(LOG, JSON.stringify(log.list)); } catch {} return fresh; };
   const broke = e => { if (!jot('오류', Log.why(e)) || now() - askedAt < 60000 || !E || D.open) return; askedAt = now(); toast('앱에 문제가 생겼습니다.', ['문제 보내기', () => complain()]); };
   addEventListener('error', e => broke(e.error || e.message)); addEventListener('unhandledrejection', e => broke(e.reason));
-  const store = () => { clearTimeout(saveT); saveT = null; dirty = false; return BR.save(JSON.stringify({ ...E.save(), networks: hub ? hub.nets : null, account: cloud.save(), daily })).catch(() => toast('저장하지 못했습니다. 기기 저장 공간을 확인하세요.')); };
+  const store = () => { clearTimeout(saveT); saveT = null; dirty = false; return BR.save(JSON.stringify({ ...E.save(), networks: hub ? hub.nets : null, account: cloud.save(), daily, follow: follow && follow.save() })).catch(() => toast('저장하지 못했습니다. 기기 저장 공간을 확인하세요.')); };
   const later = () => { dirty = true; if (!saveT) saveT = setTimeout(store, 500); };
   const run = (c, quiet) => { try { E.do(c, now()); later(); if (!quiet) draw(); return true; } catch (e) { toast(e.message); return false; } };
   // 지우거나 덮어쓴 뒤 알림에서 바로 되돌립니다. 위쪽 되돌리기 버튼으로도 됩니다.
@@ -44,6 +44,7 @@
     for (const b of $$('#nav button')) b.dataset.v === (view === 'plot' ? 'lights' : view) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
     for (const v of $$('.view')) v.hidden = v.id !== 'v-' + view;
     ({ lights: drawLights, plot: drawPlot, scenes: drawScenes, log: drawLog, tools: drawTools })[view](); paint(); panel(); links();
+    shotBar();
     if (view === 'plot') { zoom(Z.k, 0, 0); beams(); } // 아래 조절판이 바뀌면 배치도 높이도 바뀌므로 정해진 뒤 다시 맞춥니다. 안 그러면 조명 표시가 열자마자 밀립니다
   }
   function drawLights() {
@@ -136,7 +137,7 @@
   }
   // 0.5초마다 살핍니다. 창이 열려 있거나 막대를 끄는 중, 화면을 잠근 동안에는 기다렸다가 알립니다.
   function watch() {
-    if (now() - careAt < 500) return; careAt = now(); const st = E.lights.map(l => [l.id, hub.status(l).s]);
+    if (now() - careAt < 500) return; careAt = now(); chase(); const st = E.lights.map(l => [l.id, hub.status(l).s]);
     const s = { now: careAt, awake: document.visibilityState === 'visible' && !hub.pairing, power: hub.power, links: Object.entries(hub.links).filter(([, l]) => l.lights.length).map(([brand, l]) => ({ brand, ready: l.state === 'ready' })), lost: st.filter(x => x[1] === 'lost').map(x => x[0]), heard: st.filter(x => x[1] === 'ok' || x[1] === 'lit').map(x => x[0]) };
     const busy = D.open || active || !$('#shield').hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.type !== 'range';
     hot(busy); if (!s.links.length) return hush(); const f = care.look(s);
@@ -566,16 +567,50 @@
       try { return await Promise.race([get, slow]); } catch (e) { if (e.out || e.http && e.http < 500) throw e; return { days: old.days, at: old.at }; } finally { clearTimeout(t); get.catch(() => {}); }
     }, r => dayShow(p, r.days, r.at), () => dayGet(p), ['다른 프로젝트', dayProjects]);
   }
-  const dayName = d => { const m = d.date.split('-'); return [d.day ? 'Day ' + d.day : '', d.date ? `${+m[1]}월 ${+m[2]}일(${'일월화수목금토'[new Date(+m[0], m[1] - 1, +m[2]).getDay()]})` : '날짜 없음', d.name].filter(Boolean).join(' · '); }, hm = t => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const hm = t => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const dayName = d => { const m = d.date.split('-'); return [d.day ? 'Day ' + d.day : '', d.date ? `${+m[1]}월 ${+m[2]}일(${'일월화수목금토'[new Date(+m[0], m[1] - 1, +m[2]).getDay()]})` : '날짜 없음', d.name].filter(Boolean).join(' · '); };
   function dayShow(p, days, at, id) {
     const d = days.find(q => q.id === id) || Days.pick(days, now()), T = d && Days.times(d), cur = d ? Days.current(d, now()) : -1, mine = r => r.scene && E.projects.find(o => o.plan && o.plan.src === Plan.check(p.id + '/' + r.scene));
     const row = (r, i) => { const shot = Days.isShot(r) && (r.scene || r.sc), way = r.type === 'move' ? [r.from, r.to].filter(Boolean).join(' → ') : '', tag = shot ? 'button' : 'div', what = [r.type === 'setup' ? '세팅' : '', way || r.place].filter(Boolean).join(' · ');
       return `<li${i === cur ? ' aria-current="time"' : ''}><${tag}${shot ? ` data-r="${i}"` : ' class="x"'}><time>${T ? hm(T[i][0]) : ''}</time><b>${esc(Days.label(r, i))}${i === cur ? '<em>예정상 지금</em>' : ''}${shot && mine(r) ? '<i>도면 있음</i>' : ''}</b>${what ? `<span>${esc(what)}</span>` : ''}${r.desc ? `<span>${esc(r.desc)}</span>` : ''}${r.note ? `<span>${esc(r.note)}</span>` : ''}</${tag}></li>`; };
     const facts = d ? [d.call && '콜 ' + d.call, d.start && '시작 ' + d.start, T && T.length && '예상 종료 ' + (new Date(T[T.length - 1][1]).getDate() === new Date(T[0][0]).getDate() ? '' : '다음 날 ') + hm(T[T.length - 1][1]), d.sunrise && '일출 ' + d.sunrise, d.sunset && '일몰 ' + d.sunset, d.weather].filter(Boolean).join(' · ') : '';
-    dialog(`<h2 data-shut tabindex="-1" data-first>일촬표</h2><p>${esc(p.name)}</p>${at ? `<p class="warn" id="q-old">BLOCKING에 연결하지 못해 ${new Date(at).getMonth() + 1}월 ${new Date(at).getDate()}일 ${hm(at)}에 받은 일정을 보여 줍니다.</p>` : ''}${d ? `<div class="f"><label for="q-day">촬영일</label><select id="q-day">${days.map(q => `<option value="${esc(q.id)}" ${q === d ? 'selected' : ''}>${esc(dayName(q))}</option>`).join('')}</select></div>${facts ? `<p>${esc(facts)}</p>` : ''}${d.note ? `<p>${esc(d.note)}</p>` : ''}${d.rows.length ? `<p>줄을 누르면 그 씬의 도면으로 갑니다.</p><ol class="day">${d.rows.map(row).join('')}</ol>` : '<p>이 날에는 아직 일정이 없습니다.</p>'}` : '<p>최종 저장한 일촬표가 없습니다. BLOCKING의 Schedule에서 최종 저장하면 여기에 보입니다.</p>'}<div class="act"><button data-x="new">새로 받기</button><button data-x="back">다른 프로젝트</button></div>`);
+    dialog(`<h2 data-shut tabindex="-1" data-first>일촬표</h2><p>${esc(p.name)}</p>${at ? `<p class="warn" id="q-old">BLOCKING에 연결하지 못해 ${new Date(at).getMonth() + 1}월 ${new Date(at).getDate()}일 ${hm(at)}에 받은 일정을 보여 줍니다.</p>` : ''}${d ? `<div class="f"><label for="q-day">촬영일</label><select id="q-day">${days.map(q => `<option value="${esc(q.id)}" ${q === d ? 'selected' : ''}>${esc(dayName(q))}</option>`).join('')}</select></div>${facts ? `<p>${esc(facts)}</p>` : ''}${d.note ? `<p>${esc(d.note)}</p>` : ''}${d.rows.length ? `<p>줄을 누르면 그 씬의 도면으로 갑니다.</p><ol class="day">${d.rows.map(row).join('')}</ol>` : '<p>이 날에는 아직 일정이 없습니다.</p>'}` : '<p>최종 저장한 일촬표가 없습니다. BLOCKING의 Schedule에서 최종 저장하면 여기에 보입니다.</p>'}<div class="act"><button data-x="new">새로 받기</button><button data-x="back">다른 프로젝트</button></div>`); const on = d && follow && follow.day.id === d.id && follow.project.id === p.id;
+    if (d && d.rows.length && (on || !Shoot.ended(d, now()))) { $('#q-day').closest('.f').insertAdjacentHTML('afterend', `<div class="act"><button ${on ? '' : 'class="go"'} data-x="follow">${on ? '촬영 모드 따라가기 끄기' : '촬영 모드 따라가기'}</button></div>${on ? '' : '<p>조감독이 촬영 모드에서 샷을 넘기면 그 샷의 조명 세팅을 화면 위에 안내합니다. 조명은 저절로 바뀌지 않습니다.</p>'}`); D.querySelector('[data-x=follow]').onclick = () => { follow = on ? null : new Shoot.Follow(cloud, { uid: cloud.user.uid, project: { id: p.id, name: p.name, type: p.type }, day: d }); later(); D.close(); draw(); chase(); toast(on ? '따라가기를 껐습니다.' : '촬영 모드를 따라갑니다. 화면 위의 칸을 누르면 세팅이 보입니다.'); }; }
     D.querySelector('[data-x=new]').onclick = () => dayGet(p); D.querySelector('[data-x=back]').onclick = dayProjects; if (!d) return;
     $('#q-day').onchange = e => dayShow(p, days, at, e.target.value); for (const b of D.querySelectorAll('[data-r]')) b.onclick = () => dayGo(p, d.rows[b.dataset.r], mine(d.rows[b.dataset.r]), () => dayShow(p, days, at, d.id), Days.label(d.rows[b.dataset.r], +b.dataset.r));
     const li = D.querySelector('[aria-current]'); if (li) D.scrollTop = Math.max(0, li.offsetTop - D.clientHeight / 3);
+  }
+  // ── 촬영 모드 따라가기 ── 샷이 넘어가면 화면 위에 알리고 기록의 씬·컷 번호를 맞춥니다. 조명은 안내 창에서 눌러야만 바뀝니다.
+  let shotWas = '', shotRef = '';
+  async function chase() {
+    const f = follow; if (!f || !E) return; if (Shoot.ended(f.day, now())) { follow = null; later(); return shotBar(); } shotBar();
+    if (document.visibilityState !== 'visible' || hub.pairing || !f.due(now())) return; const turned = await f.ask(now()); if (follow !== f) return; later(); shotBar();
+    if (turned) { BR.haptic('success'); const e = $('#onshot'); e.classList.remove('turn'); void e.offsetWidth; e.classList.add('turn'); if (D.open && D.querySelector('[data-x=stop]')) guide(); } slate();
+  }
+  // 지금 프로젝트가 이 샷의 도면일 때만. 직접 고친 번호는 샷이 바뀔 때까지 둡니다.
+  function slate() {
+    const { row: r, i } = follow.now; if (!r || !Days.isShot(r)) return; const t = Shoot.target(E.projects, follow.project.id, r), k = Shoot.key(r) + '/' + E.cur; if (!t || t.project.id !== E.cur || shotRef === k) return; shotRef = k;
+    const [, sc, cut] = /^#(?:(.*?)-)?([^-]*(?:-.*)?)$/.exec(Days.label(r, i)) || [], s = E.p.slate; if (cut && (sc && sc !== s.scene || cut !== s.cut)) { run({ t: 'slate', ...(sc ? { scene: sc } : {}), cut, take: 1 }, true); if (view === 'log') drawLog(); }
+  }
+  const shotSee = () => { const f = follow, q = f.now, pid = f.project.id, shot = q.row && Days.isShot(q.row), t = shot ? Shoot.target(E.projects, pid, q.row) : null, nt = q.next ? Shoot.target(E.projects, pid, q.next) : null; return { ...q, shot, t, nt, todo: Shoot.diff(E, E.values, t), ahead: Shoot.diff(E, t && t.scene ? { ...E.values, ...Object.fromEntries(Object.entries(t.scene.values).filter(([id]) => !t.only || t.only.includes(id))) } : E.values, nt) }; };
+  function shotBar() {
+    const e = $('#onshot'); let html = '', todo = false; if (follow) {
+      const s = shotSee(), old = follow.error && follow.at ? `${hm(follow.at)} 기준 · ` : '', then = s.next ? `다음 ${s.nextLabel}` : '마지막 샷';
+      todo = s.shot && (!s.t || !s.t.scene || s.todo.length > 0); const say = !follow.at ? follow.error || '촬영 모드에 연결하는 중입니다' : !s.row ? '일정이 없습니다' : !s.shot ? then : !s.t ? '도면을 아직 불러오지 않았습니다' : !s.t.scene ? '저장한 세팅이 없습니다' : s.todo.length ? `바꿀 조명 ${s.todo.length}대` : `세팅대로입니다 · ${then}${s.next && s.nt && s.nt.scene ? s.ahead.length ? ` ${s.ahead.length}대 바뀜` : ' 변화 없음' : ''}`;
+      html = `<b>지금 ${esc(s.label)}${s.row && s.row.desc ? ' ' + esc(s.row.desc) : ''}${s.rec ? '<em>● 녹화 중</em>' : ''}</b><small>${esc(old + say)}</small><i>안내</i>`;
+    }
+    if (html + todo === shotWas) return; const size = !!html !== !e.hidden; shotWas = html + todo; e.hidden = !html; e.innerHTML = html; e.classList.toggle('todo', !!todo); if (size && view === 'plot') { zoom(Z.k, 0, 0); beams(); }
+  }
+  function guide() {
+    const f = follow; if (!f) return dayOpen(); const s = shotSee(), pid = f.project.id, note = r => r ? Shoot.note(f.notes, r) : '', what = r => [r.type === 'setup' ? '세팅' : '', r.place, r.desc, r.note].filter(Boolean).join(' · '), list = L => `<ul class="diff">${L.map(x => `<li><b>${esc(x.name)}</b><span>${esc(x.a)} → <em>${esc(x.b)}</em></span></li>`).join('')}</ul>`;
+    const from = t => t.own ? '이 샷에 저장한 세팅입니다.' : '씬 도면의 세팅입니다. 샷마다 다르면 조명을 맞춘 뒤 이 샷에 저장하세요.', memo = r => note(r) ? `<p>조명팀 메모: ${esc(note(r))}</p>` : '';
+    dialog(`<h2 data-shut tabindex="-1" data-first>샷 조명 안내</h2>${f.error ? `<p class="warn">${esc(f.error)}${f.at ? ` ${hm(f.at)}에 받은 진행을 보여 줍니다.` : ''}${f.out ? ' 앱을 다시 켜면 로그인 창이 나옵니다.' : ''}</p>` : ''}${s.row ? `<h3>지금 ${esc(s.label)}${s.rec ? ' · 녹화 중' : ''}</h3>${what(s.row) ? `<p>${esc(what(s.row))}</p>` : ''}${s.shot ? memo(s.row) + (!s.t ? '<p>이 씬의 도면을 아직 불러오지 않았습니다.</p><div class="act"><button class="go" data-x="load">도면 불러오기</button></div>' : !s.t.scene ? '<p>저장한 세팅이 없습니다. 조명을 맞춘 뒤 저장하면 다음부터 안내합니다.</p>' : `<p>${from(s.t)}</p>` + (s.todo.length ? list(s.todo) : '<p><b>조명이 세팅대로입니다.</b></p>')) : ''}${s.t ? `<div class="act">${s.todo.length ? '<button class="go" data-x="go">이 세팅으로 바꾸기</button>' : ''}${s.t.own && !s.todo.length ? '' : '<button data-x="keep">지금 조명을 이 샷에 저장</button>'}</div>` : ''}` : '<p>이 날에는 일정이 없습니다.</p>'}${s.next ? `<section><h3>다음 ${esc(s.nextLabel)}</h3>${what(s.next) ? `<p>${esc(what(s.next))}</p>` : ''}${memo(s.next)}${!s.nt ? '<p>이 씬의 도면을 아직 불러오지 않았습니다. 불러오면 연결한 조명이 바로 도면 값으로 바뀌니, 이 샷이 끝난 뒤에 하세요.</p>' : !s.nt.scene ? '<p>저장한 세팅이 없습니다.</p>' : s.ahead.length ? `<p>${s.shot && s.t && s.t.scene ? '지금 샷의 세팅에서' : '지금 조명에서'} ${s.ahead.length}대가 바뀝니다.</p>${list(s.ahead)}` : '<p>조명 변화가 없습니다.</p>'}</section>` : ''}<div class="act foot"><button data-x="day">일촬표</button><button data-x="stop">따라가기 끄기</button></div>`);
+    const on = (x, fn) => { const b = D.querySelector(`[data-x=${x}]`); if (b) b.onclick = fn; return b; }, still = () => { if (follow === f && Shoot.key(f.now.row || {}) === Shoot.key(s.row)) return true; toast('그 사이 샷이 넘어갔습니다. 다시 확인하세요.'); guide(); return false; };
+    const enter = () => { if (E.cur !== s.t.project.id) { run({ t: 'project.go', id: s.t.project.id }, true); shape = ''; sel.clear(); pick = null; } };
+    const apply = () => { if (!still()) return; enter(); if (!run({ t: 'scene.go', id: s.t.scene.id, ...(s.t.only ? { only: s.t.only } : {}) })) return; slate(); D.close(); BR.haptic('success'); toast(`${s.label} 세팅으로 바꿨습니다${E.blackout ? '. OFF를 풀면 켜집니다' : ''}`, ['되돌리기', () => undo()]); };
+    const b = on('go', apply); if (b && s.rec) sure(b, apply, '녹화 중입니다. 한 번 더 누르면 바꿈');
+    const keep = () => { if (!still()) return; enter(); const own = s.t.own; if (!run({ t: 'scene.save', shot: Shoot.key(s.row), ...(own ? { id: s.t.scene.id } : { name: s.label }) })) return; slate(); guide(); toast(`지금 조명을 ${s.label} 세팅으로 저장했습니다.`); }, kb = on('keep', keep); if (kb && s.t.own && s.todo.length) sure(kb, keep, '한 번 더 누르면 덮어씀');
+    on('load', () => dayGo(f.project, s.row, null, guide, s.label)); on('day', () => dayOpen()); on('stop', () => { follow = null; later(); D.close(); draw(); toast('따라가기를 껐습니다.'); });
   }
   function dayGo(p, r, have, back, name) {
     const show = o => { run({ t: 'project.go', id: o.id }, true); shape = ''; sel.clear(); pick = null; D.close(); go('plot'); fitPlot(); toast('도면을 열었습니다. 조명은 바꾸지 않았습니다.'); }; if (have) return show(have);
@@ -641,7 +676,7 @@
     rescene: () => { const s = E.p.scenes[E.p.at]; dialog(`<h2>'${esc(s.name)}' 바꾸기</h2><p>저장한 씬을 지금 조명으로 바꿉니다. 바로 되돌리기를 누르면 이전 씬으로 돌아갑니다.</p><div class="act"><button class="go" data-x="ok">바꾸기</button><button data-close data-first>취소</button></div>`); D.querySelector('[data-x=ok]').onclick = () => { D.close(); undoable({ t: 'scene.save', id: s.id }, `'${s.name}' 씬을 지금 조명으로 바꿨습니다.`); }; },
     full: () => run({ t: 'master', v: 100 }), renew, later: () => { skipped = news.next; draw(); toast('더보기의 버전에서 언제든 새로고침할 수 있습니다.'); }, unsolo: () => run({ t: 'solo' }), group: () => sel.size ? form('그룹 만들기', field('q-name', '이름', '그룹 ' + (E.p.groups.length + 1)) + `<p>${picked().map(l => esc(l.name)).join(', ')}</p>`, () => run({ t: 'group.save', name: $('#q-name').value, ids: [...sel] })) : toast('그룹에 넣을 조명을 먼저 선택하세요.'),
     keep: () => { const l = picked().find(x => tab === 'hsi' || E.values[x.id].mode === 'hsi' ? x.color : x.cct); if (l && run({ t: 'color.save', id: l.id }, true)) { panel(); toast('내 색에 저장했습니다. 길게 누르면 지울 수 있습니다.'); } }, photo,
-    care: () => careHelp(warned || care.now), uncare: hush, heat: heatHelp, unheat: cool, again: planAgain, daily: () => dayOpen(), aid: () => menu('도움말과 문제 보내기', [['문제 보내기', () => complain()], ['처음 연결하는 방법', help], ['연결이 끊길 때', () => careHelp(warned || care.now)], ['발열 안내', heatHelp]]), complain: () => complain(),
+    care: () => careHelp(warned || care.now), uncare: hush, heat: heatHelp, unheat: cool, again: planAgain, daily: () => dayOpen(), guide: () => guide(), aid: () => menu('도움말과 문제 보내기', [['문제 보내기', () => complain()], ['처음 연결하는 방법', help], ['연결이 끊길 때', () => careHelp(warned || care.now)], ['발열 안내', heatHelp]]), complain: () => complain(),
     room: () => run({ t: 'plot.room', v: E.p.plot.room.off }),
     place: () => { const u = E.lights.filter(l => !E.p.plot.pos[l.id]); u.forEach((l, i) => run({ t: 'plot.light', id: l.id, x: .12 + .19 * (i % 5), y: .12 + .14 * Math.floor(i / 5), r: 90 }, true)); draw(); },
     scene: () => { const s = E.p.scenes[E.p.at], mid = s && E.p.at < E.p.scenes.length - 1; form('씬 저장', field('q-name', '이름', '씬 ' + (E.p.scenes.length + 1)) + fadeSel(0) + (mid ? `<div class="f"><label for="q-at">넣을 자리</label><select id="q-at"><option value="">맨 끝</option><option value="${esc(s.id)}">지금 씬 '${esc(s.name)}' 다음</option></select></div>` : ''), () => run({ t: 'scene.save', name: $('#q-name').value, fade: $('#q-fade').value, after: mid ? $('#q-at').value : '' })); },
@@ -735,7 +770,7 @@
   // 앱에서만: 아이패드 키보드가 뜨지 않으면 앱의 키보드를 띄웁니다.
   if (BR.native) LRKeys({ tap: () => BR.haptic() });
   sliders(); keys(); clicks(); grab(); plotEvents(); addEventListener('resize', () => E && (panel(), paint())); for (const v of ['pagehide', 'visibilitychange']) addEventListener(v, () => { if (dirty) store(); }); BR.on('update', heard); document.addEventListener('visibilitychange', lookout); setInterval(lookout, 60000); BR.on('background', () => { if (dirty) store(); });
-  BR.load().then(s => { cloud.restore(s && s.account); daily = Days.restore(s && s.daily); if (daily && (!cloud.user || daily.uid !== cloud.user.uid)) daily = null; return start(s || (BR.real ? null : sample())); }).then(() => { if (!BR.real && E.light('n1')) { sel = new Set(['n1', 'n2'].filter(i => E.light(i))); draw(); } vouch(); BR.ready(); setTimeout(lookout, 3000); }).catch(e => {
+  BR.load().then(s => { cloud.restore(s && s.account); daily = Days.restore(s && s.daily); if (daily && (!cloud.user || daily.uid !== cloud.user.uid)) daily = null; follow = Shoot.restore(cloud, s && s.follow, now()); return start(s || (BR.real ? null : sample())); }).then(() => { if (!BR.real && E.light('n1')) { sel = new Set(['n1', 'n2'].filter(i => E.light(i))); draw(); } vouch(); BR.ready(); setTimeout(lookout, 3000); }).catch(e => {
     // 저장 내용을 읽지 못했을 때 빈 상태로 시작하면 조명 키를 덮어쓰므로 멈추고 알립니다.
     jot('오류', Log.why(e)); const stop = () => { D.dataset.hold = 1; D.innerHTML = '<h2>저장된 내용을 열 수 없습니다</h2><p>조명 키를 지키기 위해 아무것도 바꾸지 않았습니다. 앱을 완전히 닫았다가 다시 열어 보세요.</p><p id="q-why"></p><div class="act"><button data-say>문제 보내기</button></div>'; $('#q-why').textContent = e.message; D.querySelector('[data-say]').onclick = () => complain(stop); if (!D.open) D.showModal(); }; stop();
   });

@@ -20,7 +20,7 @@ npm ci
 npm test
 ```
 
-- 고친 뒤에는 `npm test`로 확인한다. 묶기부터 하고 암호, 메시, 허브, 촬영일 시뮬레이션, 기종, 도면과 BLOCKING 로그인, 일촬표, 연결 끊김 알림, 문제 보내기, 편의 기능, 화면 배치, 화면, iOS 연결부, 웹 블루투스, 앱 키보드 시험을 차례로 돌린다. 6분쯤 걸린다.
+- 고친 뒤에는 `npm test`로 확인한다. 묶기부터 하고 암호, 메시, 허브, 촬영일 시뮬레이션, 기종, 도면과 BLOCKING 로그인, 일촬표, 촬영 모드 따라가기, 연결 끊김 알림, 문제 보내기, 편의 기능, 화면 배치, 화면, iOS 연결부, 웹 블루투스, 앱 키보드 시험을 차례로 돌린다. 6분쯤 걸린다.
 - 클라우드에서 브라우저를 찾지 못해 화면 시험이 중단되면 설치된 것을 지정한다: `CHROME=/opt/pw-browsers/chromium npm test`. 중단된 시험은 통과가 아니다.
 - 하나만 돌릴 때도 `npm run build`를 먼저 한다. `native.test.js`는 묶인 결과물을 시험한다.
 - `npm test`에 없는 것: `test/soak.test.js`(75초 넘는 무작위 조작), `test/update/main.swift`(자동 업데이트 판단. 실행법은 파일 첫머리), iOS 빌드. 뒤의 둘은 main에 올라간 뒤 GitHub Actions가 돌린다. Swift를 고쳤는데 여기서 빌드하지 못했으면 그렇게 알린다.
@@ -46,6 +46,7 @@ npm test
 | `web/plan.js` | BLOCKING 앱의 도면 코드(`BLK1.내용.확인값`)를 읽고 조명과 짝지음. 만드는 쪽은 `blocking` 저장소 `public/index.html`의 `rcPlan`, `rcCode`. 형식을 바꾸면 두 앱을 함께 고친다. 불러오면 연결한 조명만 바로 도면 값으로 바뀌고(되돌리기 가능), 연결하지 않은 조명은 사용자가 "끄기"를 고르지 않는 한 바뀌면 안 된다 |
 | `web/cloud.js` | BLOCKING 계정 로그인과 도면 읽기(Firebase REST). 쓰는 것은 `report`(문제 보내기) 하나뿐이고 조명 키는 보내지 않는다. 보고의 필드는 `blocking` 저장소 `firestore.rules`의 `rcreports`와 같아야 하므로 함께 고친다. 비밀번호는 저장하지 않고, 로그인 유지 값은 기기 저장에만 두며 백업에 넣지 않는다. 읽은 도면은 `plan.js`의 `from`이 바꾸고, 조명 값은 BLOCKING의 `rcPlan`과 같아야 한다. 벽·가구·장비(`room`)는 로그인으로 받을 때만 오고, 물건 크기는 BLOCKING의 `ADEF`, `SYM`을 따른다. 시험은 가짜 서버(`test/blocking.fake.js`)로 한다 |
 | `web/days.js` | BLOCKING에서 최종 저장한 일촬표(`finalsched`)를 정리함. 읽기만 하고 작성 중인 것(`sched`)은 읽지 않는다. 줄의 모양은 BLOCKING의 `schOut`, 시각과 샷 번호는 `shoot.html`의 `planTimes`, `label`과 같아야 한다. 주소, 병원, 배우 이름은 남기지 않는다. 화면은 `ui.js`의 `dayOpen`, `dayShow`. 마지막에 받은 일정은 `state.json`의 `daily`에 두고 백업에는 넣지 않는다. 일정이 넘어가도 조명을 저절로 바꾸지 않는다 |
+| `web/shoot.js` | BLOCKING 촬영 모드의 지금 샷(`run`의 `cur`)을 10초마다 물어 따라감(`Follow`). 샷에 붙인 씬(`scene.shot`)이 있으면 그 세팅, 없으면 씬 도면의 세팅을 찾아 지금 조명과 비교한다. BLOCKING에는 샷별 조명 값이 없다. 화면은 `ui.js`의 `chase`, `shotBar`, `guide`. **샷이 넘어가도 조명을 바꾸지 않는다.** 되풀이해 묻는 중에 로그인이 풀려도 로그아웃하지 않는다(`cloud.js`의 `soft`). 물을 때마다 BLOCKING의 Firestore 읽기를 쓰므로 간격을 줄이지 않는다. 상태는 `state.json`의 `follow`에 두고 백업에는 넣지 않는다 |
 | `web/report.js` | 최근 오류를 모으고 보낼 글을 만듦. `scrub`이 키, 로그인 정보, 이름을 지운다. 창은 `ui.js`의 `complain`. 사용자가 누르기 전에는 보내지 않는다 |
 | `web/care.js` | 연결이 끊긴 모습을 가려내고 언제 알릴지 정함. 화면과 통신을 모른다. 스스로 다시 붙는 짧은 끊김은 알리지 않는다. 문구와 해결 방법은 `ui.js`의 `careCase`. 발열 안내를 띄울 때(`Warm`)도 여기서 정한다. 온도가 아니라 켜 둔 시간만 본다 |
 | `web/sim.js` | 가상 조명. 시험과 미리보기에 쓴다 |

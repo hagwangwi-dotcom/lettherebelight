@@ -48,7 +48,7 @@
       return this.wait;
     }
     // 비밀번호를 바꿨거나 계정이 지워지면 다시 로그인해야 합니다. 인터넷이 끊긴 것만으로는 로그아웃하지 않습니다.
-    gone(e, u) { if (!GONE.test(e.code || '')) return e; if (this.user === u) this.logout(); return Object.assign(new Error('로그인이 풀렸습니다. 다시 로그인하세요.'), { out: true }); }
+    gone(e, u) { if (!GONE.test(e.code || '')) return e; if (this.user === u && !this.quiet) this.logout(); return Object.assign(new Error('로그인이 풀렸습니다. 다시 로그인하세요.'), { out: true }); }
     async read(path, body, again) {
       const u = this.user, id = await this.pass_(), headers = { authorization: 'Bearer ' + id, ...(body ? { 'content-type': 'application/json' } : {}) };
       try { return await this.ask(this.at.data + path, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers }); }
@@ -76,6 +76,13 @@
     }
     // 최종 저장한 일촬표. 작성 중인 것(sched)은 읽지 않습니다. 정리는 days.js의 read가 합니다.
     days(p) { return this.list(`projects/${encodeURIComponent(p.id)}/finalsched`, ['d']); }
+    // 촬영 모드. 진행 상태(run), 그날의 최종 일촬표, 팀이 적은 세팅값. 아직 시작하지 않았으면 문서가 없습니다.
+    // 촬영 중에 되풀이해 묻는 것이라, 로그인이 풀렸다는 답을 받아도 여기서는 로그아웃하지 않습니다. 조작을 막지 않으려는 것이고, 다음에 앱을 켤 때 vouch가 확인합니다.
+    async soft(work) { this.quiet = (this.quiet || 0) + 1; try { return await work(); } catch (e) { if (/NOT_FOUND/.test(e.code || '') && !/USER/.test(e.code)) return null; throw e; } finally { this.quiet--; } }
+    async one(path, only) { return doc(await this.read(`/${path}?${only.map(f => 'mask.fieldPaths=' + f).join('&')}`)); }
+    async run(p, id) { return await this.soft(() => this.one(`projects/${encodeURIComponent(p.id)}/run/${encodeURIComponent(id)}`, ['cur', 'rec'])) || {}; }
+    day(p, id) { return this.soft(() => this.one(`projects/${encodeURIComponent(p.id)}/finalsched/${encodeURIComponent(id)}`, ['d'])); }
+    async notes(p, id) { return await this.soft(() => this.list(`projects/${encodeURIComponent(p.id)}/run/${encodeURIComponent(id)}/tset`, ['team', 'vals', 'ts'])) || []; }
     async plan(p, s) {
       const get = id => Promise.all(['items', 'walls'].map(k => this.list(`projects/${encodeURIComponent(p.id)}/scenes/${encodeURIComponent(id)}/${k}`))), [[items, walls], [bi, bw]] = await Promise.all([get(s.id), s.base ? get(s.base).catch(() => [[], []]) : [[], []]]);
       return { project: p, scene: s, items: items.concat(bi.map(i => ({ ...i, id: 'b~' + i.id }))), walls: walls.concat(bw) };

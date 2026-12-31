@@ -85,16 +85,16 @@
         case 'ab.go': if (!this.ab[c.k]) throw new Error('먼저 이 자리에 지금 상태를 저장하세요.'); this.recall(this.ab[c.k], 0, now); break;
 
         case 'scene.save':
-          if (c.id) { const s = need(p.scenes, c.id); this.keep('scenes', c.id); s.values = copy(this.values); }
+          if (c.id) { const s = need(p.scenes, c.id); this.keep('scenes', c.id); s.values = copy(this.values); if (c.shot) p.at = p.scenes.indexOf(s); }
           else { // after: 이 씬 바로 뒤에 넣습니다. 없으면 맨 끝
-            const i = c.after ? p.scenes.findIndex(s => s.id === c.after) : -1; p.scenes.splice(i < 0 ? p.scenes.length : i + 1, 0, { id: uid(), name: text(c.name, '씬 ' + (p.scenes.length + 1)), fade: num(c.fade, 0, 60, 0), note: '', values: copy(this.values) });
+            const i = c.after ? p.scenes.findIndex(s => s.id === c.after) : -1; p.scenes.splice(i < 0 ? p.scenes.length : i + 1, 0, { id: uid(), name: text(c.name, '씬 ' + (p.scenes.length + 1)), fade: num(c.fade, 0, 60, 0), note: '', values: copy(this.values), ...(c.shot ? { shot: c.shot } : {}) }); if (c.shot) p.at = p.scenes.length - 1; // shot: 촬영 모드의 샷에 붙인 세팅
           }
           break;
         case 'scene.edit': { const s = need(p.scenes, c.id); s.name = text(c.name, s.name); s.fade = num(c.fade, 0, 60, s.fade); s.note = text(c.note, '', 200); break; }
         case 'scene.move': { const i = p.scenes.findIndex(s => s.id === c.id), j = i + c.by; if (i < 0 || j < 0 || j >= p.scenes.length) break; const on = p.scenes[p.at]; p.scenes.splice(j, 0, p.scenes.splice(i, 1)[0]); p.at = p.scenes.indexOf(on); break; }
         case 'scene.order': { const at = new Map(c.ids.map((id, i) => [id, i])), on = p.scenes[p.at]; p.scenes = p.scenes.map((s, i) => [at.has(s.id) ? at.get(s.id) : 1e6 + i, s]).sort((a, b) => a[0] - b[0]).map(x => x[1]); p.at = p.scenes.indexOf(on); break; }
         case 'scene.del': { const on = p.scenes[p.at]; need(p.scenes, c.id); this.keep('scenes', c.id); p.scenes = p.scenes.filter(s => s.id !== c.id); p.at = p.scenes.indexOf(on); break; }
-        case 'scene.go': { const s = need(p.scenes, c.id); this.recall(s.values, num(c.fade, 0, 60, s.fade), now); p.at = p.scenes.indexOf(s); break; }
+        case 'scene.go': { const s = need(p.scenes, c.id); this.recall(c.only ? Object.fromEntries(Object.entries(s.values).filter(([id]) => c.only.includes(id))) : s.values, num(c.fade, 0, 60, s.fade), now); p.at = p.scenes.indexOf(s); break; }
         case 'cue': { const i = p.at + c.by; if (!p.scenes[i]) throw new Error(c.by > 0 ? '마지막 씬입니다.' : '첫 씬입니다.'); this.recall(p.scenes[i].values, p.scenes[i].fade, now); p.at = i; break; }
 
         case 'group.save': { const g = ids(c.ids); if (!g.length) throw new Error('그룹에 넣을 조명을 먼저 선택하세요.'); p.groups.push({ id: uid(), name: text(c.name, '그룹 ' + (p.groups.length + 1)), ids: g }); break; }

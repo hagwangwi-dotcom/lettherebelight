@@ -10,7 +10,7 @@
   // 주소와 병원 연락처, 배우 이름은 이 앱에 필요 없으므로 받아도 남기지 않습니다.
   function clean(id, o) {
     return { id: text(id, 60), name: text(o.name, 40), date: /^\d{4}-\d{2}-\d{2}$/.test(o.date) ? o.date : '', day: Math.max(0, Math.round(+o.day)) || 0, call: clock(o.call), start: clock(o.start), note: text(o.note, 300), sunrise: clock(o.sunrise), sunset: clock(o.sunset), weather: text(o.weather, 40),
-      rows: list(o.rows).slice(0, 150).map(r => ({ type: Object.hasOwn(TYPES, r.type) ? r.type : r.type ? 'etc' : 'shoot', scene: text(r.scene, 60), sc: text(r.sc, 12), sn: text(r.sn, 16), place: text(r.place, 60), desc: text(r.desc, 200), note: text(r.note, 200), min: Math.min(1440, Math.max(0, +r.min || 0)), ...(r.type === 'move' ? { from: text(r.from, 60), to: text(r.to, 60) } : {}) })) };
+      rows: list(o.rows).slice(0, 150).map(r => ({ id: text(r.id, 60), shot: text(r.shot, 60), type: Object.hasOwn(TYPES, r.type) ? r.type : r.type ? 'etc' : 'shoot', scene: text(r.scene, 60), sc: text(r.sc, 12), sn: text(r.sn, 16), place: text(r.place, 60), desc: text(r.desc, 200), note: text(r.note, 200), min: Math.min(1440, Math.max(0, +r.min || 0)), ...(r.type === 'move' ? { from: text(r.from, 60), to: text(r.to, 60) } : {}) })) };
   }
   // 서버 문서({ id, d: JSON 글 })를 날짜 순서로. 망가진 문서 하나 때문에 나머지를 버리지 않습니다.
   const read = docs => list(docs).flatMap(q => { try { const o = JSON.parse(q.d); return o && typeof o === 'object' ? [clean(q.id, o)] : []; } catch { return []; } }).sort(by);
