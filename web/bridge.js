@@ -24,8 +24,8 @@
       manual: true,
       on(e, f) { const off = on(e, f); if (e === 'state') Promise.resolve(api.getAvailability ? api.getAvailability() : true).then(v => f(v ? 'on' : 'off'), () => f('on')); return off; },
       scan() {},
-      // 새 조명 고르기(등록 전) 또는 등록된 조명 고르기(연결)
-      async pick(kind) { const d = add(await api.requestDevice({ filters: [{ services: [kind === 'new' ? 0x1827 : 0x1828] }], optionalServices: S })); if (kind === 'new') { fresh = { id: d.id, name: d.name || '', rssi: -50, services: ['1827'], data: {} }; fire('adv', fresh); } return d.id; },
+      // 새 조명 고르기(등록 전) 또는 등록된 조명 고르기(연결). 브라우저가 서비스로 가려내지 못하는 경우가 있어 all이면 주변 기기를 모두 보여 줍니다.
+      async pick(kind, all) { const s = kind === 'new' ? 0x1827 : 0x1828, d = add(await api.requestDevice(all ? { acceptAllDevices: true, optionalServices: S } : { filters: [{ services: [s] }, { services: [`0000${s.toString(16)}-0000-1000-8000-00805f9b34fb`] }], optionalServices: S })); if (kind === 'new') { fresh = { id: d.id, name: d.name || '', rssi: -50, services: ['1827'], data: {} }; fire('adv', fresh); } return d.id; },
       known: brand => (known[brand] || []).filter(id => devs.has(id)),
       remember(brand, id) { if (fresh && fresh.id === id) fresh = null; known[brand] = [id, ...(known[brand] || []).filter(x => x !== id)].slice(0, 20); keep(); },
       forget(brand, id) { known[brand] = (known[brand] || []).filter(x => x !== id); keep(); },

@@ -26,7 +26,7 @@
         await this.hub.bt.write(id, 'fff2', H(C.ascii('$FSCCMD001$\r\n'))); await wait(this.hub.fast ? 5 : 600);
       }
       const [rx, tx] = provisioning ? ['2adc', '2adb'] : ['2ade', '2add'];
-      if (!g.chars.includes(tx)) throw new Error('조명의 블루투스 서비스를 찾지 못했습니다.');
+      if (!g.chars.includes(tx)) throw new Error(provisioning && g.chars.includes('2add') ? '이미 다른 앱이나 기기에 등록된 조명입니다. 새로 등록하려면 조명의 블루투스를 초기화하세요.' : !provisioning && g.chars.includes('2adb') ? '아직 등록하지 않은 조명입니다. 더보기의 조명 추가에서 등록하세요.' : '조명의 블루투스 서비스를 찾지 못했습니다. 조명이 아닌 기기일 수 있습니다.');
       this.tx = tx; await this.hub.bt.notify(id, rx);
     }
     async raw(pdu) { const id = this.id; for (const p of split(pdu, this.max)) { if (this.id !== id || !id) throw new Error('조명과 연결이 끊겼습니다.'); await this.hub.bt.write(id, this.tx, H(p)); } }
@@ -275,7 +275,7 @@
       }
       throw err;
     }
-    async choose(brand) { const l = this.links[brand], id = await this.bt.pick('mesh'); if (l.state === 'ready') return; await l.close(); await l.open(id); }
+    async choose(brand, all) { const l = this.links[brand], id = await this.bt.pick('mesh', all); if (l.state === 'ready') return; await l.close(); await l.open(id); }
     findProxy(link, addr, hint) {
       if (this.bt.manual) { const id = hint || this.bt.known(link.brand)[0]; return id ? Promise.resolve(id) : Promise.reject(new Error('먼저 조명에 연결하세요.')); }
       return new Promise((ok, no) => {
