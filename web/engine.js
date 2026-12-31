@@ -21,7 +21,7 @@
       this.projects = s.projects && s.projects.length ? s.projects : [project('새 프로젝트')];
       this.cur = this.projects.some(p => p.id === s.cur) ? s.cur : this.projects[0].id;
       this.palette = s.palette || []; this.circuits = s.circuits || [{ id: 'c1', name: '회로 1', amp: 16 }];
-      this.settings = Object.assign({ speed: 'normal', builtinFx: true, volt: 220, night: false, alert: true }, s.settings);
+      this.settings = Object.assign({ speed: 'normal', builtinFx: true, volt: 220, night: false, alert: true, heat: true }, s.settings);
       this.solo = null; this.ab = {}; this.undo = []; this.fades = {}; this.ident = {};
       for (const l of this.lights) this.values[l.id] = Object.assign(base(), this.values[l.id]);
     }
@@ -33,7 +33,8 @@
     mark() { const p = this.p, s = p.scenes[p.at]; this.undo.push({ ...copy(this.values), _at: { p: p.id, s: s ? s.id : null } }); if (this.undo.length > 40) this.undo.shift(); }
 
     // 지우거나 덮어쓴 항목도 되돌리기로 살릴 수 있게 남겨 둡니다.
-    keep(key, id) { const p = this.p, list = key === 'props' ? p.plot.props : p[key], at = list.findIndex(x => x.id === id); if (at < 0) return; this.undo.push({ _bin: { id: uid(), p: p.id, key, at, item: copy(list[at]), on: key === 'scenes' && p.at === at } }); if (this.undo.length > 40) this.undo.shift(); }
+    keep(key, id) { this.bin(this.p, key, id); }
+    bin(p, key, id) { const list = key === 'props' ? p.plot.props : p[key], at = list.findIndex(x => x.id === id); if (at < 0) return; this.undo.push({ _bin: { id: uid(), p: p.id, key, at, item: copy(list[at]), on: key === 'scenes' && p.at === at } }); if (this.undo.length > 40) this.undo.shift(); }
     revive({ p, key, at, item, on }) {
       const q = this.projects.find(o => o.id === p); if (!q) return; const list = key === 'props' ? q.plot.props : q[key], cur = q.scenes[q.at], j = list.findIndex(x => x.id === item.id);
       if (key === 'groups') { item.ids = item.ids.filter(i => this.light(i)); if (!item.ids.length) return; }
@@ -123,10 +124,11 @@
         case 'project.edit': { const o = need(this.projects, c.id); o.name = text(c.name, o.name); break; }
         case 'project.del': if (this.projects.length < 2) throw new Error('프로젝트는 하나 이상 있어야 합니다.'); this.projects = this.projects.filter(o => o.id !== c.id); if (this.cur === c.id) this.cur = this.projects[0].id; break;
 
-        // BLOCKING 도면. 도면 하나가 프로젝트 하나입니다. 다시 불러오면 도면에서 온 것만 바꾸고, 조명의 지금 값은 건드리지 않습니다.
+        // BLOCKING 도면. 도면 하나가 프로젝트 하나입니다. 연결한 조명은 바로 도면 값으로 바뀌고, 연결하지 않은 조명은 그대로 둡니다. 다시 불러올 때 values를 끄면 이미 연결돼 있던 조명의 값과 씬은 건드리지 않습니다.
         case 'plan.load': {
           const { plan, map } = c, old = this.projects.find(o => o.plan && o.plan.src === plan.src), hit = plan.lights.filter(k => map[k.id]), used = hit.map(k => need(this.lights, map[k.id]).id);
           if (new Set(used).size !== used.length) throw new Error('조명 한 대를 도면의 두 자리에 연결할 수 없습니다.');
+          const last = old && old.plan.scene; if (last && c.values) this.bin(old, 'scenes', last); if (hit.length) this.mark(); // 되돌리면 조명 값이 먼저, 한 번 더 되돌리면 씬이 돌아옵니다
           const o = old || project(text(plan.project ? plan.project + ' · ' + plan.scene : plan.scene, 'BLOCKING 도면')), was = o.plan ? o.plan.map : {}; if (!old) { this.projects.push(o); o.slate.scene = text(plan.no, o.slate.scene, 12); }
           for (const id of Object.values(was)) delete o.plot.pos[id];
           for (const k of hit) o.plot.pos[map[k.id]] = { x: k.x, y: k.y, r: k.r };
@@ -134,7 +136,7 @@
           if (plan.room) o.plot.room = { ...plan.room, off: !!(o.plot.room && o.plot.room.off) }; else delete o.plot.room; // 자리의 기준이 달라 옛 벽을 남기면 어긋납니다
           let s = o.scenes.find(q => q.id === (o.plan && o.plan.scene)); const made = !s;
           if (!s && hit.length) { s = { id: uid(), name: text(plan.scene, '도면'), fade: 0, note: '', values: {} }; for (const l of this.lights) s.values[l.id] = this.clean(l, { ...base(), cct: l.cct ? clamp(5600, ...l.cct) : 5600 }, {}); o.scenes.push(s); }
-          if (s) for (const k of hit) if (made || c.values || was[k.id] !== map[k.id]) { const l = this.light(map[k.id]), v = { ...base(), cct: l.cct ? clamp(5600, ...l.cct) : 5600 }; s.values[l.id] = this.clean(l, v, k.value); }
+          if (s) for (const k of hit) if (made || c.values || was[k.id] !== map[k.id]) { const l = this.light(map[k.id]), v = { ...base(), cct: l.cct ? clamp(5600, ...l.cct) : 5600 }; s.values[l.id] = this.clean(l, v, k.value); delete this.fades[l.id]; this.values[l.id] = copy(s.values[l.id]); }
           if (s && (made || c.values)) s.note = text(plan.lights.filter(k => k.note).map(k => k.name + ': ' + k.note).join(' / '), '', 200);
           o.plan = { src: plan.src, map: Object.fromEntries(hit.map(k => [k.id, map[k.id]])), scene: s ? s.id : null }; this.cur = o.id; this.solo = null;
           break;

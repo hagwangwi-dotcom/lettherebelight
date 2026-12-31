@@ -6,7 +6,7 @@
   const HOSTS = { key: 'AIzaSyAc8Z2w0_U_7bn3O2qED6RoXfUZU2z_6KQ', auth: 'https://identitytoolkit.googleapis.com/v1/', token: 'https://securetoken.googleapis.com/v1/token', data: 'https://firestore.googleapis.com/v1/projects/movieplan-780c8/databases/(default)/documents' };
   const SAY = [
     [/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND/, '이메일이나 비밀번호가 맞지 않습니다. 구글로 가입했다면 아래에서 비밀번호를 먼저 만드세요.'], [/INVALID_EMAIL|MISSING_EMAIL/, '이메일 주소를 확인하세요.'], [/MISSING_PASSWORD/, '비밀번호를 입력하세요.'],
-    [/PASSWORD_LOGIN_DISABLED|OPERATION_NOT_ALLOWED/, 'BLOCKING에서 이메일·비밀번호 로그인이 꺼져 있습니다. 관리자가 Firebase 콘솔의 로그인 방법에서 켜야 합니다. 그전에는 아래의 "코드로 불러오기"를 쓰세요.'],
+    [/PASSWORD_LOGIN_DISABLED|OPERATION_NOT_ALLOWED/, 'BLOCKING에서 이메일·비밀번호 로그인이 꺼져 있습니다. 관리자가 Firebase 콘솔의 로그인 방법에서 켜야 합니다.'],
     [/USER_DISABLED/, '사용이 중지된 계정입니다.'], [/TOO_MANY_ATTEMPTS|RESET_PASSWORD_EXCEED/, '여러 번 시도해 잠시 막혔습니다. 몇 분 뒤 다시 하세요.'], [/PERMISSION_DENIED/, '이 프로젝트를 볼 권한이 없습니다. BLOCKING에서 멤버인지 확인하세요.'], [/NOT_FOUND/, 'BLOCKING에서 지워진 도면입니다.'], [/RESOURCE_EXHAUSTED/, 'BLOCKING 서버가 붐빕니다. 잠시 뒤 다시 하세요.']
   ];
   const GONE = /TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_NOT_FOUND|USER_DISABLED|UNAUTHENTICATED/;

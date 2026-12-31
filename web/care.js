@@ -32,6 +32,19 @@
     // 알린 문제가 풀렸는지
     solved(f, s) { return f.type === 'bt' ? s.power === 'on' : f.type === 'link' ? s.links.every(l => !f.brands.includes(l.brand) || l.ready) : f.type === 'lost' && f.ids.every(id => (s.heard || []).includes(id)); }
   }
-  const api = { Care, T };
+  // 발열 안내: 조명이 켜진 채로 화면을 오래 켜 두었는지 셉니다. 온도를 재는 것이 아닙니다.
+  const W = { after: 600000, again: 1800000, gap: 60000 }; // 10분, 다시 알리기까지 30분, 이보다 짧게 끄거나 다른 앱에 다녀온 것은 이어서 셉니다
+  class Warm {
+    constructor() { this.since = 0; this.seen = 0; this.told = 0; }
+    // s: { now, awake(화면이 보임), lit(켜진 조명 수) }. 알릴 때가 되면 true. 보여 준 뒤 tell()을 부릅니다.
+    look(s) {
+      if (!s.awake || !s.lit) { if (s.now - this.seen > W.gap) this.since = 0; return false; }
+      if (!this.since || s.now - this.seen > W.gap) { this.since = s.now; this.told = 0; } this.seen = s.now;
+      return s.now - this.since >= W.after && (!this.told || s.now - this.told >= W.again);
+    }
+    tell(now) { this.told = now; }
+    get mins() { return Math.floor((this.seen - this.since) / 60000); }
+  }
+  const api = { Care, Warm, T, W };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LRCare = api;
 })(typeof self !== 'undefined' ? self : this);

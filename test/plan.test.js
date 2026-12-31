@@ -19,18 +19,19 @@ const e = engine(), M = P.match(p, e.lights); ok('같은 이름을 제안', M[p.
 ok('이름에 든 기종을 제안', P.match({ lights: [{ id: '1', name: '창밖 LS 600d' }, { id: '2', name: 'MC Pro' }, { id: '3', name: '600d 두 번째' }] }, e.lights)[1] === 'c' && P.match({ lights: [{ id: '3', name: '600d 1' }, { id: '4', name: '600d 2' }] }, e.lights)[4] === undefined);
 const was = copy([e.values, e.master, e.blackout, e.projects[0]]), [L1, L2, L3] = p.lights.map(l => l.id);
 fails('한 대를 두 자리에', () => load(e, p, { [L1]: 'a', [L2]: 'a' }), /두 자리/); fails('삭제된 조명', () => load(e, p, { [L1]: 'zz' }), /삭제된/); ok('실패하면 아무것도 만들지 않음', e.projects.length === 1);
-load(e, p, { [L1]: 'a', [L2]: 'b' }); assert.deepStrictEqual(copy([e.values, e.master, e.blackout, e.projects[0]]), was); ok('불러와도 조명 값과 다른 프로젝트는 그대로', e.projects.length === 2 && e.undo.length === 0);
+load(e, p, { [L1]: 'a', [L2]: 'b' }); { const now = copy(e.values); assert.deepStrictEqual([now.c, now.d, e.master, e.blackout, copy(e.projects[0])], [was[0].c, was[0].d, ...was.slice(1)]); ok('불러오면 연결한 조명만 바로 도면 값으로', now.a.on && now.a.int === 100 && now.b.on && now.b.int === 70 && e.projects.length === 2);
+  e.do({ t: 'undo' }, 0); assert.deepStrictEqual(copy(e.values), was[0]); ok('되돌리면 이전 값', e.p.scenes.length === 1); load(e, p, { [L1]: 'a', [L2]: 'b' }, true); }
 const o = e.p; ok('배치도', o.plot.pos.a && o.plot.pos.b && !o.plot.pos.c && o.plot.props.filter(q => q.kind === 'lamp').length === 1 && o.plot.props.length === p.props.length + 1);
 ok('씬', o.scenes.length === 1 && o.at === -1 && o.scenes[0].values.a.on && o.scenes[0].values.a.int === 100 && o.scenes[0].values.b.int === 70 && !o.scenes[0].values.c.on && !o.scenes[0].values.d.on && /Softbox/.test(o.scenes[0].note));
 e.do({ t: 'scene.go', id: o.scenes[0].id }, 0); ok('씬을 누르면 도면 값으로', e.values.b.on && e.values.b.int === 70 && !e.values.d.on);
 // 다시 불러오기: 현장에서 맞춘 씬과 직접 놓은 소품은 지키고 배치만 새로
-e.do({ t: 'set', map: { b: { int: 33 } } }, 0); e.do({ t: 'scene.save', id: o.scenes[0].id }, 0); e.do({ t: 'plot.add', kind: 'door', name: '내 문' }, 0); e.do({ t: 'project.edit', id: o.id, name: '바꾼 이름' }, 0);
+e.do({ t: 'set', map: { b: { int: 33 }, c: { on: false } } }, 0); e.do({ t: 'scene.save', id: o.scenes[0].id }, 0); e.do({ t: 'plot.add', kind: 'door', name: '내 문' }, 0); e.do({ t: 'project.edit', id: o.id, name: '바꾼 이름' }, 0);
 const p2 = copy(p); p2.lights[1].x = .9; p2.lights[1].int = 80; ok('지난번 짝을 기억', P.match(p2, e.lights, o.plan.map)[L1] === 'a'); load(e, p2, { [L1]: 'a', [L2]: 'b', [L3]: 'c' });
-ok('같은 도면은 프로젝트를 늘리지 않음', e.projects.length === 2 && e.p === o && o.name === '바꾼 이름' && o.scenes.length === 1); ok('맞춰 둔 밝기는 그대로, 새로 연결한 조명만 추가', o.scenes[0].values.b.int === 33 && o.scenes[0].values.c.on && o.scenes[0].values.c.int === 30);
+ok('같은 도면은 프로젝트를 늘리지 않음', e.projects.length === 2 && e.p === o && o.name === '바꾼 이름' && o.scenes.length === 1); ok('맞춰 둔 밝기는 그대로, 새로 연결한 조명만 추가', o.scenes[0].values.b.int === 33 && o.scenes[0].values.c.on && o.scenes[0].values.c.int === 30 && e.values.b.int === 33 && e.values.c.on && e.values.c.int === 30);
 ok('위치는 새 도면, 직접 놓은 소품은 남음', o.plot.pos.b.x === .9 && o.plot.props.some(q => q.name === '내 문') && !o.plot.props.some(q => q.kind === 'lamp') && o.plot.props.length === p.props.length + 1);
-load(e, p2, { [L2]: 'b' }, true); ok('고르면 밝기와 색도 도면 값으로', o.scenes[0].values.b.int === 80 && !o.plot.pos.a);
+load(e, p2, { [L2]: 'b' }, true); ok('고르면 밝기와 색도 도면 값으로', o.scenes[0].values.b.int === 80 && e.values.b.int === 80 && !o.plot.pos.a); e.do({ t: 'undo' }, 0); ok('되돌리기: 조명 값이 먼저', e.values.b.int === 33 && o.scenes[0].values.b.int === 80); e.do({ t: 'undo' }, 0); ok('한 번 더 되돌리면 현장에서 맞춘 씬', o.scenes[0].values.b.int === 33); load(e, p2, { [L2]: 'b' }, true);
 // 등록된 조명이 없거나 하나도 연결하지 않으면 모두 끄는 씬을 만들지 않음
-{ const q = engine(); load(q, p, {}); ok('연결이 없으면 씬도 없음', q.p.scenes.length === 0 && q.p.plot.props.filter(k => k.kind === 'lamp').length === 3); }
+{ const q = engine(); load(q, p, {}); ok('연결이 없으면 씬도 되돌릴 것도 없음', q.p.scenes.length === 0 && !q.undo.length && q.p.plot.props.filter(k => k.kind === 'lamp').length === 3); }
 // 색을 못 내는 조명, 색온도 고정 조명
 { const q = engine(), c = P.read(make({ src: 's', lights: [{ id: '1', name: 'x', mode: 'hsi', hue: 200, sat: 90, int: 40 }, { id: '2', name: 'y', mode: 'hsi', hue: 200, sat: 90, int: 40 }, { id: '3', name: 'z', cct: 3200, int: 0 }] })); load(q, c, { 1: 'b', 2: 'a', 3: 'c' }); const v = q.p.scenes[0].values; ok('기종이 할 수 있는 값만', v.b.mode === 'hsi' && v.b.hue === 200 && v.a.mode === 'cct' && v.c.cct === 5600 && !v.c.on); }
 { const q = new Engine(copy(e.save())); ok('저장했다 열어도 다시 불러오기가 이어짐', q.p.plan.src === p.src && q.p.scenes.length === 1); }

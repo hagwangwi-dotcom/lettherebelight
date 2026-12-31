@@ -22,5 +22,10 @@ module.exports = () => {
     return [200, { documents: all.slice(from, from + 3).map(([id, o]) => doc(path + '/' + id, o)), ...(from + 3 < all.length ? { nextPageToken: '' + (from + 3) } : {}) }];
   };
   s.fetch = async (url, o = {}) => { if (s.down) throw new TypeError('Failed to fetch'); const [status, j] = s.answer(url, o.method || 'GET', o.headers || {}, o.body); return { ok: status < 400, status, json: async () => j }; };
+  // 화면 시험: 구글 서버로 가는 요청을 여기서 답합니다(p는 페이지나 컨텍스트).
+  s.serve = p => p.route(/googleapis\.com/, r => {
+    const q = r.request(), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }; if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: h }); if (s.down) return r.abort(); const [status, j] = s.answer(q.url(), q.method(), q.headers(), q.postData()); return r.fulfill({ status, headers: h, contentType: 'application/json', body: JSON.stringify(j) });
+  });
+  s.signin = async p => { await p.waitForSelector('#q-mail'); await p.fill('#q-mail', 'a@b.co'); await p.fill('#q-pw', 'right'); await p.click('dialog .go'); await p.waitForFunction(() => !document.querySelector('dialog').open); };
   return s;
 };

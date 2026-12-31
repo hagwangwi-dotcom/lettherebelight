@@ -29,4 +29,7 @@ r = play([[30, {}], [60, { awake: false, sidus: false }], [60, { awake: true }]]
 const c = new Care(), L = (a, b) => [{ brand: 'sidus', ready: a }, { brand: 'nanlite', ready: b }];
 ok('풀렸는지: 연결', !c.solved({ type: 'link', brands: ['sidus'] }, { links: L(false, true) }) && c.solved({ type: 'link', brands: ['sidus'] }, { links: L(true, false) }));
 ok('풀렸는지: 응답', !c.solved({ type: 'lost', ids: ['a', 'b'] }, { heard: ['a'] }) && c.solved({ type: 'lost', ids: ['a'] }, { heard: ['a'] }));
+{ const { Warm } = require('../web/care.js'), run = steps => { const w = new Warm(); let t = 1e6, at = []; for (const [sec, s] of steps) for (let i = 0; i < sec; i++) { t += 1000; if (w.look({ now: t, awake: true, lit: 3, ...s })) { at.push(Math.round((t - 1e6) / 60000)); w.tell(t); } } return at.join(); };
+  ok('발열: 10분 뒤 한 번, 30분 뒤 다시', run([[2460, {}]]) === '10,40', run([[2460, {}]])); ok('발열: 9분에는 알리지 않음', run([[540, {}]]) === ''); ok('발열: 조명이 꺼져 있으면 알리지 않음', run([[1800, { lit: 0 }]]) === ''); ok('발열: 화면이 꺼져 있으면 알리지 않음', run([[1800, { awake: false }]]) === '');
+  ok('발열: 잠깐 끈 것은 이어서 셈', run([[300, {}], [30, { lit: 0 }], [300, {}]]) === '10'); ok('발열: 오래 끄면 새로 셈', run([[540, {}], [120, { lit: 0 }], [540, {}]]) === ''); const w = new Warm(); w.look({ now: 1e6, awake: true, lit: 1 }); ok('발열: 기기가 잠들었다 깨면 새로 셈', !w.look({ now: 1e6 + 3600000, awake: true, lit: 1 })); }
 console.log(bad ? bad + '건 실패' : '연결 끊김 판단 시험 통과'); process.exit(bad ? 1 : 0);

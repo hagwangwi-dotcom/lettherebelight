@@ -1,4 +1,4 @@
-// BLOCKING 도면 코드(BLK1.내용.확인값)를 읽고, 등록한 조명과 짝을 짓습니다. 조명에 명령을 보내지 않습니다.
+// BLOCKING 도면 코드(BLK1.내용.확인값)를 읽고, 등록한 조명과 짝을 짓습니다. 조명 값을 바꾸는 것은 engine.js의 plan.load입니다.
 (function (root) {
   'use strict';
   const { match: model } = typeof module !== 'undefined' && module.exports ? require('./brands.js') : root.LRBrands;
