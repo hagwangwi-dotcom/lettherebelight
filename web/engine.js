@@ -124,7 +124,7 @@
         case 'project.edit': { const o = need(this.projects, c.id); o.name = text(c.name, o.name); break; }
         case 'project.del': if (this.projects.length < 2) throw new Error('프로젝트는 하나 이상 있어야 합니다.'); this.projects = this.projects.filter(o => o.id !== c.id); if (this.cur === c.id) this.cur = this.projects[0].id; break;
 
-        // BLOCKING 도면. 도면 하나가 프로젝트 하나입니다. 연결한 조명은 바로 도면 값으로 바뀌고, 연결하지 않은 조명은 그대로 둡니다. 다시 불러올 때 values를 끄면 이미 연결돼 있던 조명의 값과 씬은 건드리지 않습니다.
+        // BLOCKING 도면. 도면 하나가 프로젝트 하나입니다. 연결한 조명은 바로 도면 값으로 바뀌고, 연결하지 않은 조명은 그대로 둡니다. 다시 불러올 때 values를 끄면 이미 연결돼 있던 조명의 값과 씬은 건드리지 않습니다. rest는 사용자가 고른 경우에만 연결하지 않은 조명을 끕니다. ref(BLOCKING에서 찾을 곳), work(작품), names(도면 이름과 짝)는 다음에 불러올 때 씁니다.
         case 'plan.load': {
           const { plan, map } = c, old = this.projects.find(o => o.plan && o.plan.src === plan.src), hit = plan.lights.filter(k => map[k.id]), used = hit.map(k => need(this.lights, map[k.id]).id);
           if (new Set(used).size !== used.length) throw new Error('조명 한 대를 도면의 두 자리에 연결할 수 없습니다.');
@@ -138,9 +138,10 @@
           let s = o.scenes.find(q => q.id === (o.plan && o.plan.scene)); const made = !s;
           if (!s && hit.length) { s = { id: uid(), name: text(plan.scene, '도면'), fade: 0, note: '', values: {} }; for (const l of this.lights) s.values[l.id] = this.clean(l, { ...base(), cct: l.cct ? clamp(5600, ...l.cct) : 5600 }, {}); o.scenes.push(s); }
           if (s) for (const k of hit) if (made || c.values || was[k.id] !== map[k.id]) { const l = this.light(map[k.id]), v = { ...base(), cct: l.cct ? clamp(5600, ...l.cct) : 5600 }; s.values[l.id] = this.clean(l, v, k.value); delete this.fades[l.id]; this.values[l.id] = copy(s.values[l.id]); }
+          if (c.rest && hit.length) for (const l of this.lights) if (!used.includes(l.id)) { delete this.fades[l.id]; this.values[l.id].on = false; }
           if (s && hit.length && (made || c.values)) o.at = o.scenes.indexOf(s); // 조명이 이미 이 씬의 값입니다
           if (s && (made || c.values)) s.note = text(plan.lights.filter(k => k.note).map(k => k.name + ': ' + k.note).join(' / '), '', 200);
-          o.plan = { src: plan.src, map: Object.fromEntries(hit.map(k => [k.id, map[k.id]])), scene: s ? s.id : null }; this.cur = o.id; this.solo = null;
+          o.plan = { src: plan.src, map: Object.fromEntries(hit.map(k => [k.id, map[k.id]])), scene: s ? s.id : null, ref: c.ref || (o.plan && o.plan.ref) || null, work: c.work || null, names: c.names || {} }; this.cur = o.id; this.solo = null;
           break;
         }
 

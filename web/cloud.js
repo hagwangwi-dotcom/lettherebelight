@@ -17,7 +17,9 @@
   class Cloud {
     constructor(o = {}) { this.at = { ...HOSTS, ...o.hosts }; this.fetch = o.fetch || ((...a) => fetch(...a)); this.changed = o.onChange || (() => {}); this.user = null; this.pass = null; }
     save() { return this.user && { ...this.user }; }
-    restore(s) { this.pass = null; this.user = s && ['uid', 'email', 'refresh'].every(k => typeof s[k] === 'string' && s[k]) ? { uid: s.uid, email: s.email, refresh: s.refresh } : null; }
+    restore(s) { this.pass = null; this.user = s && ['uid', 'email', 'refresh'].every(k => typeof s[k] === 'string' && s[k]) ? { uid: s.uid, email: s.email, refresh: s.refresh, ...(s.last && typeof s.last.id === 'string' ? { last: { id: s.last.id, name: str(s.last.name), type: str(s.last.type) } } : {}) } : null; }
+    // 마지막에 연 작품. 다음에는 그 도면 목록부터 엽니다. 로그아웃하면 함께 지워집니다.
+    recall(p) { const u = this.user; if (!u || (u.last && u.last.id) === (p && p.id)) return; if (p) u.last = { id: p.id, name: p.name, type: p.type }; else delete u.last; this.changed(); }
     async ask(url, o = {}) {
       const stop = new AbortController(), t = setTimeout(() => stop.abort(), 15000); let r, j;
       try { r = await this.fetch(url, { ...o, signal: stop.signal }); j = await r.json().catch(() => null); } catch { throw new Error('BLOCKING에 연결하지 못했습니다. 인터넷 연결을 확인하세요.'); } finally { clearTimeout(t); }

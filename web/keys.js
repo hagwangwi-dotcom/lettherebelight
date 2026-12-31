@@ -35,7 +35,7 @@
     del: '<path d="M9 6h11v12H9l-6-6zM12.5 9.5l5 5M17.5 9.5l-5 5"/>', shift: '<path d="M12 4l7.5 8H16v7H8v-7H4.5z"/>', hide: '<path d="M4 5h16v9H4zM7.5 8h.01M11 8h.01M14.5 8h.01M8 11h8M9 18l3 3 3-3"/>'
   };
   const TYPE = 'textarea,input:not([type]),input[type=text],input[type=email],input[type=password],input[type=search]';
-  const latin = el => /email|password/.test(el.type); // 이메일과 비밀번호는 영문부터, 나머지는 마지막에 쓰던 자판부터
+  const latin = el => /email|password/.test(el.type) || /password/.test(el.autocomplete); // 이메일과 비밀번호는 영문부터, 나머지는 마지막에 쓰던 자판부터
   const text = el => !!(el && el.matches && el.matches(TYPE) && !el.readOnly && !el.disabled);
 
   root.LRKeys = o => {

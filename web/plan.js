@@ -68,15 +68,18 @@
   }
 
   // 지난번 짝 → 같은 이름 → 이름에 든 기종 순서로 제안합니다. 한 조명을 두 번 쓰지 않습니다.
-  function match(p, lights, was) {
-    const map = {}, used = new Set(), key = s => s.toLowerCase().replace(/[\s·_-]/g, ''), take = (q, l) => { if (l && !map[q.id] && !used.has(l.id)) { map[q.id] = l.id; used.add(l.id); } };
+  // was: 같은 도면의 지난 짝, pals: 같은 작품의 다른 도면에서 고른 짝(도면 이름 → 조명)
+  const key = s => s.toLowerCase().replace(/[\s·_-]/g, '');
+  function match(p, lights, was, pals) {
+    const map = {}, used = new Set(), take = (q, l) => { if (l && !map[q.id] && !used.has(l.id)) { map[q.id] = l.id; used.add(l.id); } };
     for (const q of p.lights) take(q, was && lights.find(l => l.id === was[q.id]));
+    if (pals) for (const q of p.lights) take(q, lights.find(l => !used.has(l.id) && Object.hasOwn(pals, key(q.name)) && l.id === pals[key(q.name)]));
     for (const q of p.lights) take(q, lights.find(l => !used.has(l.id) && key(l.name) === key(q.name)));
     for (const q of p.lights) take(q, lights.find(l => !used.has(l.id) && model(q.name) === l.model));
     return map;
   }
 
   const value = q => ({ on: q.int !== 0, int: q.int == null ? 50 : q.int, mode: q.mode, ...(q.cct == null ? {} : { cct: q.cct }), ...(q.hue == null ? {} : { hue: q.hue }), ...(q.sat == null ? {} : { sat: q.sat }), fx: null });
-  const api = { read, from, fit, match, value, check };
+  const api = { read, from, fit, match, key, value, check };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LRPlan = api;
 })(typeof self !== 'undefined' ? self : this);

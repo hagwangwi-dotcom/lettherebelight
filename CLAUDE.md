@@ -43,7 +43,7 @@ npm test
 | `web/brands.js` | 기종 목록(`MODELS`)과 제조사별 명령. 기종을 늘릴 때는 `add` 표에 한 줄을 넣는다. 기존 키는 저장된 내용이 쓰므로 바꾸거나 지우지 않는다 |
 | `web/mesh.js`, `web/crypto.js` | 블루투스 메시와 암호 |
 | `web/bridge.js` | 실행 환경 구분: iOS 앱(`app`), 웹 블루투스(`web`), 미리보기(`demo`) |
-| `web/plan.js` | BLOCKING 앱의 도면 코드(`BLK1.내용.확인값`)를 읽고 조명과 짝지음. 만드는 쪽은 `blocking` 저장소 `public/index.html`의 `rcPlan`, `rcCode`. 형식을 바꾸면 두 앱을 함께 고친다. 불러오면 연결한 조명만 바로 도면 값으로 바뀌고(되돌리기 가능), 연결하지 않은 조명은 바뀌면 안 된다 |
+| `web/plan.js` | BLOCKING 앱의 도면 코드(`BLK1.내용.확인값`)를 읽고 조명과 짝지음. 만드는 쪽은 `blocking` 저장소 `public/index.html`의 `rcPlan`, `rcCode`. 형식을 바꾸면 두 앱을 함께 고친다. 불러오면 연결한 조명만 바로 도면 값으로 바뀌고(되돌리기 가능), 연결하지 않은 조명은 사용자가 "끄기"를 고르지 않는 한 바뀌면 안 된다 |
 | `web/cloud.js` | BLOCKING 계정 로그인과 도면 읽기(Firebase REST). 쓰는 것은 `report`(문제 보내기) 하나뿐이고 조명 키는 보내지 않는다. 보고의 필드는 `blocking` 저장소 `firestore.rules`의 `rcreports`와 같아야 하므로 함께 고친다. 비밀번호는 저장하지 않고, 로그인 유지 값은 기기 저장에만 두며 백업에 넣지 않는다. 읽은 도면은 `plan.js`의 `from`이 바꾸고, 조명 값은 BLOCKING의 `rcPlan`과 같아야 한다. 벽·가구·장비(`room`)는 로그인으로 받을 때만 오고, 물건 크기는 BLOCKING의 `ADEF`, `SYM`을 따른다. 시험은 가짜 서버(`test/blocking.fake.js`)로 한다 |
 | `web/report.js` | 최근 오류를 모으고 보낼 글을 만듦. `scrub`이 키, 로그인 정보, 이름을 지운다. 창은 `ui.js`의 `complain`. 사용자가 누르기 전에는 보내지 않는다 |
 | `web/care.js` | 연결이 끊긴 모습을 가려내고 언제 알릴지 정함. 화면과 통신을 모른다. 스스로 다시 붙는 짧은 끊김은 알리지 않는다. 문구와 해결 방법은 `ui.js`의 `careCase`. 발열 안내를 띄울 때(`Warm`)도 여기서 정한다. 온도가 아니라 켜 둔 시간만 본다 |
