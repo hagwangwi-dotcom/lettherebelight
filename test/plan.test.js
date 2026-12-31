@@ -20,9 +20,9 @@ ok('이름에 든 기종을 제안', P.match({ lights: [{ id: '1', name: '창밖
 const was = copy([e.values, e.master, e.blackout, e.projects[0]]), [L1, L2, L3] = p.lights.map(l => l.id);
 fails('한 대를 두 자리에', () => load(e, p, { [L1]: 'a', [L2]: 'a' }), /두 자리/); fails('삭제된 조명', () => load(e, p, { [L1]: 'zz' }), /삭제된/); ok('실패하면 아무것도 만들지 않음', e.projects.length === 1);
 load(e, p, { [L1]: 'a', [L2]: 'b' }); { const now = copy(e.values); assert.deepStrictEqual([now.c, now.d, e.master, e.blackout, copy(e.projects[0])], [was[0].c, was[0].d, ...was.slice(1)]); ok('불러오면 연결한 조명만 바로 도면 값으로', now.a.on && now.a.int === 100 && now.b.on && now.b.int === 70 && e.projects.length === 2);
-  e.do({ t: 'undo' }, 0); assert.deepStrictEqual(copy(e.values), was[0]); ok('되돌리면 이전 값', e.p.scenes.length === 1); load(e, p, { [L1]: 'a', [L2]: 'b' }, true); }
+  e.do({ t: 'undo' }, 0); assert.deepStrictEqual(copy(e.values), was[0]); ok('되돌리면 이전 값', e.p.scenes.length === 1 && e.p.at === -1); load(e, p, { [L1]: 'a', [L2]: 'b' }, true); }
 const o = e.p; ok('배치도', o.plot.pos.a && o.plot.pos.b && !o.plot.pos.c && o.plot.props.filter(q => q.kind === 'lamp').length === 1 && o.plot.props.length === p.props.length + 1);
-ok('씬', o.scenes.length === 1 && o.at === -1 && o.scenes[0].values.a.on && o.scenes[0].values.a.int === 100 && o.scenes[0].values.b.int === 70 && !o.scenes[0].values.c.on && !o.scenes[0].values.d.on && /Softbox/.test(o.scenes[0].note));
+ok('씬', o.scenes.length === 1 && o.at === 0 && o.scenes[0].values.a.on && o.scenes[0].values.a.int === 100 && o.scenes[0].values.b.int === 70 && !o.scenes[0].values.c.on && !o.scenes[0].values.d.on && /Softbox/.test(o.scenes[0].note));
 e.do({ t: 'scene.go', id: o.scenes[0].id }, 0); ok('씬을 누르면 도면 값으로', e.values.b.on && e.values.b.int === 70 && !e.values.d.on);
 // 다시 불러오기: 현장에서 맞춘 씬과 직접 놓은 소품은 지키고 배치만 새로
 e.do({ t: 'set', map: { b: { int: 33 }, c: { on: false } } }, 0); e.do({ t: 'scene.save', id: o.scenes[0].id }, 0); e.do({ t: 'plot.add', kind: 'door', name: '내 문' }, 0); e.do({ t: 'project.edit', id: o.id, name: '바꾼 이름' }, 0);

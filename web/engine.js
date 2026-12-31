@@ -128,8 +128,9 @@
         case 'plan.load': {
           const { plan, map } = c, old = this.projects.find(o => o.plan && o.plan.src === plan.src), hit = plan.lights.filter(k => map[k.id]), used = hit.map(k => need(this.lights, map[k.id]).id);
           if (new Set(used).size !== used.length) throw new Error('조명 한 대를 도면의 두 자리에 연결할 수 없습니다.');
-          const last = old && old.plan.scene; if (last && c.values) this.bin(old, 'scenes', last); if (hit.length) this.mark(); // 되돌리면 조명 값이 먼저, 한 번 더 되돌리면 씬이 돌아옵니다
+          const last = old && old.plan.scene; if (last && c.values) this.bin(old, 'scenes', last); if (hit.length) this.mark(); const back = hit.length && this.undo[this.undo.length - 1]; // 되돌리면 조명 값이 먼저, 한 번 더 되돌리면 씬이 돌아옵니다
           const o = old || project(text(plan.project ? plan.project + ' · ' + plan.scene : plan.scene, 'BLOCKING 도면')), was = o.plan ? o.plan.map : {}; if (!old) { this.projects.push(o); o.slate.scene = text(plan.no, o.slate.scene, 12); }
+          if (back) back._at = { p: o.id, s: (o.scenes[o.at] || {}).id || null }; // 되돌리면 이 도면의 '지금 씬'도 돌아갑니다
           for (const id of Object.values(was)) delete o.plot.pos[id];
           for (const k of hit) o.plot.pos[map[k.id]] = { x: k.x, y: k.y, r: k.r };
           o.plot.props = o.plot.props.filter(q => !q.plan).concat(plan.props.map(q => ({ id: uid(), kind: q.kind, x: q.x, y: q.y, r: q.r, name: q.name, plan: true })), plan.lights.filter(k => !map[k.id]).map(k => ({ id: uid(), kind: 'lamp', x: k.x, y: k.y, r: k.r, name: text(k.name, '', 12), plan: true })));
@@ -137,6 +138,7 @@
           let s = o.scenes.find(q => q.id === (o.plan && o.plan.scene)); const made = !s;
           if (!s && hit.length) { s = { id: uid(), name: text(plan.scene, '도면'), fade: 0, note: '', values: {} }; for (const l of this.lights) s.values[l.id] = this.clean(l, { ...base(), cct: l.cct ? clamp(5600, ...l.cct) : 5600 }, {}); o.scenes.push(s); }
           if (s) for (const k of hit) if (made || c.values || was[k.id] !== map[k.id]) { const l = this.light(map[k.id]), v = { ...base(), cct: l.cct ? clamp(5600, ...l.cct) : 5600 }; s.values[l.id] = this.clean(l, v, k.value); delete this.fades[l.id]; this.values[l.id] = copy(s.values[l.id]); }
+          if (s && hit.length && (made || c.values)) o.at = o.scenes.indexOf(s); // 조명이 이미 이 씬의 값입니다
           if (s && (made || c.values)) s.note = text(plan.lights.filter(k => k.note).map(k => k.name + ': ' + k.note).join(' / '), '', 200);
           o.plan = { src: plan.src, map: Object.fromEntries(hit.map(k => [k.id, map[k.id]])), scene: s ? s.id : null }; this.cur = o.id; this.solo = null;
           break;

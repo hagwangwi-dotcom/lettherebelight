@@ -58,7 +58,7 @@
       const low = st.battery != null && st.battery <= 20, h = bad || (low ? `배터리 ${st.battery}%` : on ? '' + Math.round(v.int) : '꺼짐');
       const b = t.children[0], n = b.children[1]; if (n.textContent !== h) n.textContent = h; n.classList.toggle('pc', on && !bad && !low); const fx = on && v.fx ? FX[v.fx] : ''; if (b.children[2].textContent !== fx) b.children[2].textContent = fx; b.setAttribute('aria-pressed', sel.has(id)); t.children[1].setAttribute('aria-pressed', on); t.children[1].setAttribute('aria-label', many ? l.name + (sel.has(id) ? ' 선택 해제' : ' 선택') : l.name + ' 전원');
     }
-    if (view === 'plot') beams(); passing();
+    if (!$('#lit').hidden) litList(true); if (view === 'plot') beams(); passing();
     for (const b of $$('#groups [data-g]')) { const g = ids(b.dataset.g); b.setAttribute('aria-pressed', g.length > 0 && g.length === sel.size && g.every(i => sel.has(i))); }
   }
   // 씬 전환이 진행되는 동안 씬 줄과 다음 씬 버튼에 진행 막대와 남은 시간을 보여 줍니다.
@@ -70,7 +70,7 @@
     say(row && row.querySelector('.fd'), pass && `전환 중 · ${f.left}초 남음`, s.fade ? s.fade + '초 전환' : '즉시'); say(nx.querySelector('i'), pass && `${f.left}초`, '');
   }
   // 슬라이더의 채워진 길이. 손잡이 폭을 빼고 계산합니다.
-  function fills() { for (const e of $$('.fill')) { const k = (e.value - e.min) / (e.max - e.min); e.style.setProperty('--f', k <= 0 ? '0%' : k >= 1 ? '100%' : `calc(15px + (100% - 30px) * ${k})`); } }
+  function fills() { for (const e of $$('.fill')) { const k = (e.value - e.min) / (e.max - e.min); e.classList.toggle('max', k >= 1); e.style.setProperty('--f', k <= 0 ? '0%' : k >= 1 ? '100%' : `calc(15px + (100% - 30px) * ${k})`); } }
   function links() {
     const b = $('#link'); let bad = false, m = '';
     if (!BR.real) m = '미리보기';
@@ -189,9 +189,15 @@
     D.querySelector('[data-x=again]').onclick = () => each(lost, work, danger);
     if (danger) sure(D.querySelector('[data-x=drop]'), () => each(lost, l => hub.remove(l.id, true), true), '한 번 더 누르면 목록에서 지움');
   }
+  // 넓은 화면에서 씬, 기록, 더보기를 볼 때 오른쪽에 지금 켜진 조명을 보여 줍니다. 누르면 그 조명을 바로 조절합니다.
+  function litList(show) {
+    const b = $('#lit'); b.hidden = !show; if (!show) return;
+    const L = E.lights.filter(l => out[l.id] && out[l.id].show.on), h = `<h2>${L.length ? `켜진 조명 ${L.length}대` : '켜진 조명이 없습니다'}</h2>` + L.map(l => { const v = E.values[l.id]; return `<button data-lit="${esc(l.id)}" style="--c:${lamp(l, v)}"><i></i><span>${esc(l.name)}</span><b>${v.fx ? `<small>${esc(FX[v.fx])}</small> ` : ''}${Math.round(v.int)}%</b></button>`; }).join('');
+    if (b._h !== h) { b._h = h; b.innerHTML = h; }
+  }
   function panel() {
-    document.body.classList.toggle('many', many); $('#many').hidden = !many; if (many) { drawMany(); $('#panel').hidden = true; $('#idle').hidden = innerWidth < 820; $('#idle').classList.add('dock'); fills(); return; }
-    const p = picked(), wide = innerWidth >= 820, here = view === 'lights' || view === 'plot' || wide; $('#panel').hidden = !p.length || !here; $('#idle').hidden = (!!p.length && !wide) || !here || !E.lights.length; $('#idle').classList.toggle('dock', wide && !!p.length); $('#idle p').textContent = view === 'lights' || view === 'plot' ? '조절할 조명을 누르세요. 꾹 누르면 편집하거나 삭제하고, "선택"으로 여러 대를 한꺼번에 관리합니다' : '조명 화면에서 고르면 여기서 조절합니다'; const S = E.p.scenes, nx = S[E.p.at + 1], at = S[E.p.at], go = $('#nx'); go.hidden = !S.length || (wide ? view === 'scenes' : view !== 'lights'); go.disabled = !nx; go.setAttribute('aria-label', (at ? `지금 ${at.name}. ` : '') + (nx ? `다음 씬 ${nx.name}` : '마지막 씬')); go.innerHTML = (at ? `<small>지금 ${esc(at.name)} <i></i></small>` : '') + `<span>${nx ? '다음 ' + esc(nx.name) : '마지막 씬'}</span>`; passing(); fills(); if (!p.length) return;
+    document.body.classList.toggle('many', many); $('#many').hidden = !many; if (many) { litList(false); drawMany(); $('#panel').hidden = true; $('#idle').hidden = innerWidth < 820; $('#idle').classList.add('dock'); fills(); return; }
+    const p = picked(), wide = innerWidth >= 820, here = view === 'lights' || view === 'plot' || wide; $('#panel').hidden = !p.length || !here; $('#idle').hidden = (!!p.length && !wide) || !here || !E.lights.length; $('#idle').classList.toggle('dock', wide && !!p.length); $('#idle p').textContent = view === 'lights' || view === 'plot' ? '조절할 조명을 누르세요. 꾹 누르면 편집하거나 삭제하고, "선택"으로 여러 대를 한꺼번에 관리합니다' : ''; const list = wide && !p.length && !!E.lights.length && view !== 'lights' && view !== 'plot'; litList(list); $('#idle p').hidden = list; const S = E.p.scenes, nx = S[E.p.at + 1], at = S[E.p.at], go = $('#nx'); go.hidden = !S.length || (wide ? view === 'scenes' : view !== 'lights'); go.disabled = !nx; go.setAttribute('aria-label', (at ? `지금 ${at.name}. ` : '') + (nx ? `다음 씬 ${nx.name}` : '마지막 씬')); go.innerHTML = (at ? `<small>지금 ${esc(at.name)} <i></i></small>` : '') + `<span>${nx ? '다음 ' + esc(nx.name) : '마지막 씬'}</span>`; passing(); fills(); if (!p.length) return;
     const w = p.filter(l => l.cct), c = p.filter(l => l.color), f = E.values[p[0].id]; $('#int').style.setProperty('--lc', lamp(p[0], f)); let t = tab || (f.fx ? 'fx' : f.mode); if (t === 'hsi' && !c.length) t = 'cct'; if (t === 'cct' && !w.length) t = 'fx';
     $('#who strong').textContent = p.length === 1 ? p[0].name : `${p[0].name} 외 ${p.length - 1}대`; const lit = p.every(l => E.values[l.id].on); $('#pwr').setAttribute('aria-pressed', lit); $('#pwr').setAttribute('aria-label', lit ? '선택한 조명 끄기' : '선택한 조명 켜기');
     for (const b of $$('#tabs button')) { b.setAttribute('aria-pressed', b.dataset.tab === t); b.classList.toggle('live', b.dataset.tab === (f.fx ? 'fx' : f.mode)); b.setAttribute('aria-description', b.classList.contains('live') ? '지금 조명에 적용 중' : ''); b.disabled = b.dataset.tab === 'cct' ? !w.length : b.dataset.tab === 'hsi' ? !c.length : false; }
@@ -223,7 +229,7 @@
     const P = E.p.plot, un = E.lights.filter(l => !P.pos[l.id]);
     $('#plotbar').innerHTML = (un.length ? `<button data-do="place">배치 안 한 조명 ${un.length}대 놓기</button>` : '') + (P.room ? `<button data-do="room" aria-pressed="${!P.room.off}">벽·가구</button>` : '') + Object.entries(PROPS).filter(([k]) => k !== 'lamp').map(([k, n]) => `<button data-prop="${k}">+ ${n}</button>`).join(''); zoom(Z.k, 0, 0);
     const pin = (id, x, y, body, cls, name) => `<button class="pin ${cls}" data-pin="${esc(id)}" style="left:${x * 100}%;top:${y * 100}%" aria-pressed="false" aria-label="${esc(name)}">${body}<span>${esc(name)}</span></button>`;
-    $('#pins').innerHTML = P.props.map(o => pin(o.id, o.x, o.y, `<u style="transform:rotate(${o.r}deg)">${ic(o.kind)}</u>`, 'prop', o.name)).join('') + E.lights.filter(l => P.pos[l.id]).map(l => pin(l.id, P.pos[l.id].x, P.pos[l.id].y, '<u></u>', '', l.name)).join('');
+    $('#pins').innerHTML = [...P.props].sort((a, b) => (a.kind === 'person') - (b.kind === 'person')).map(o => pin(o.id, o.x, o.y, `<u style="transform:rotate(${o.r}deg)">${ic(o.kind)}</u>`, o.kind === 'person' ? 'prop man' : 'prop', o.name)).join('') + E.lights.filter(l => P.pos[l.id]).map(l => pin(l.id, P.pos[l.id].x, P.pos[l.id].y, '<u></u>', '', l.name)).join('');
     if (!pick || !(P.pos[pick] || P.props.some(o => o.id === pick))) pick = null; $('#rot').innerHTML = ic('rot'); beams();
   }
   // 지금 보이는 곳에서 가운데와 가장 가까운 빈자리. 빈자리가 없으면 가장 덜 붐비는 곳입니다.
@@ -232,11 +238,17 @@
     let best = null; for (let y = Math.max(40, Z.y); y <= Math.min(H - 50, Z.y + h); y += 12) for (let x = Math.max(40, Z.x); x <= Math.min(W - 40, Z.x + w); x += 12) { const room = Math.min(1, ...used.map(([a, b]) => Math.max(Math.abs(a - x) / 72, Math.abs(b - y) / 60))), far = Math.hypot(x - W / 2, y - H / 2); if (!best || room > best.room || room === best.room && far < best.far) best = { x, y, room, far }; }
     return best ? { x: (best.x - Z.x) / w, y: (best.y - Z.y) / h } : {};
   }
-  // 겹치는 소품 이름은 감춥니다. 확대해서 사이가 벌어지거나 고르면 나옵니다. 조명 이름은 늘 보입니다.
+  // 이름은 아래에 적고, 화면 끝에서 잘리면 위에 적습니다. 소품 이름은 겹치면 위, 오른쪽, 왼쪽을 차례로 보고, 그래도 겹칠 때만 감춥니다. 조명 이름은 늘 보입니다.
   function thin() {
-    const A = area(), W = A.W * Z.k, H = A.H * Z.k, P = E.p.plot, put = [], late = [], hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
-    for (const p of $$('#pins .pin')) { const id = p.dataset.pin, l = P.pos[id], o = l || P.props.find(x => x.id === id), t = p.lastChild; if (!o) continue; const x = o.x * W, y = o.y * H, w = (t._w = t._w || t.offsetWidth) / 2, box = [x - w, y + 17, x + w, y + 32]; put.push([x - 12, y - 12, x + 12, y + 12, id]); if (l || pick === id) { put.push([...box, id]); t.classList.remove('mute'); } else late.push([box, t, id]); }
-    for (const [box, t, id] of late) { const no = put.some(q => q[4] !== id && hit(box, q)); t.classList.toggle('mute', no); if (!no) put.push([...box, id]); }
+    const A = area(), W = A.W * Z.k, H = A.H * Z.k, P = E.p.plot, put = [], late = [], wide = $('#stage').clientWidth - Z.x, end = Math.max(H, $('#stage').clientHeight - Z.y), hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    const set = (p, side, no) => { for (const k of ['up', 'rt', 'lt']) p.classList.toggle(k, side === k); p.lastChild.classList.toggle('mute', !!no); };
+    for (const p of $$('#pins .pin')) {
+      const id = p.dataset.pin, l = P.pos[id], o = l || P.props.find(x => x.id === id), t = p.lastChild; if (!o) continue;
+      const x = o.x * W, y = o.y * H, w = (t._w = t._w || t.offsetWidth) / 2, low = y + 34 > end, at = { dn: [x - w, y + 17, x + w, y + 32], up: [x - w, y - 30, x + w, y - 15], rt: [x + 16, y - 8, x + 18 + 2 * w, y + 8], lt: [x - 18 - 2 * w, y - 8, x - 16, y + 8] };
+      put.push([x - 12, y - 12, x + 12, y + 12, id]);
+      if (l || pick === id) { const side = low ? 'up' : 'dn'; put.push([...at[side], id]); set(p, side); } else late.push({ p, id, at, sides: low ? ['up', 'rt', 'lt'] : ['dn', 'up', 'rt', 'lt'], first: o.kind === 'person' ? 0 : o.kind === 'camera' ? 1 : 2 });
+    }
+    for (const { p, id, at, sides } of late.sort((a, b) => a.first - b.first)) { const side = sides.find(k => at[k][0] > -Z.x && at[k][2] < wide && !put.some(q => q[4] !== id && hit(at[k], q))); set(p, side || sides[0], !side); if (side) put.push([...at[side], id]); }
   }
   // 불러온 배치가 화면에 차게 맞춥니다.
   function fitPlot() {
@@ -495,7 +507,7 @@
   // BLOCKING 도면 불러오기: 로그인해서 고르거나 코드 붙여넣기 → 조명 짝짓기 → 연결한 조명을 도면 값으로
   const loadPlan = () => cloud.user ? planProjects() : planLogin();
   function planLogin(why, only) {
-    dialog(`${only ? '<h2 tabindex="-1" data-first>BLOCKING 로그인</h2><p>BLOCKING 계정으로 로그인해야 조명을 조작할 수 있습니다. 한 번 로그인하면 <b>인터넷이 없는 현장에서도</b> 그대로 열립니다.</p>' : '<h2 data-shut>BLOCKING 도면 불러오기</h2><p>BLOCKING 계정으로 로그인하면 내 프로젝트의 도면을 골라 불러옵니다.</p>'}<form><div class="f"><label for="q-mail">이메일</label><input id="q-mail" type="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required></div><div class="f"><label for="q-pw">비밀번호</label><input id="q-pw" type="password" autocomplete="current-password" required></div><p id="q-step" role="status">${esc(why)}</p><div class="act"><button class="go">로그인</button></div></form><section><h3>구글로 가입했거나 비밀번호를 잊었을 때</h3><p>위에 이메일을 적고 누르면 비밀번호를 만드는 메일이 갑니다. 구글 로그인도 그대로 쓸 수 있습니다.</p><div class="act"><button data-x="reset">비밀번호 메일 받기</button></div></section><section>${only ? '<h3>계정이 없을 때</h3><p>BLOCKING(blocking.web.app)에서 먼저 가입하세요.</p><div class="act"><button data-say>로그인이 안 되면 문제 보내기</button></div>' : '<h3>로그인하지 않을 때</h3><p>BLOCKING 도면에서 복사한 코드를 붙여넣습니다.</p><div class="act"><button data-x="code">코드로 불러오기</button></div>'}</section>`);
+    dialog(`${only ? '<h2 tabindex="-1" data-first>BLOCKING 로그인</h2><p>BLOCKING 계정으로 로그인해야 조명을 조작할 수 있습니다. 한 번 로그인하면 <b>인터넷이 없는 현장에서도</b> 그대로 열립니다.</p>' : '<h2 data-shut>BLOCKING 도면 불러오기</h2><p>BLOCKING 계정으로 로그인하면 내 프로젝트의 도면을 골라 불러옵니다.</p>'}<form><div class="mp"><div class="f"><label for="q-mail">이메일</label><input id="q-mail" type="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required></div><div class="f"><label for="q-pw">비밀번호</label><input id="q-pw" type="password" autocomplete="current-password" required></div></div><p id="q-step" role="status">${esc(why)}</p><div class="act"><button class="go">로그인</button></div></form><section><h3>구글로 가입했거나 비밀번호를 잊었을 때</h3><p>위에 이메일을 적고 누르면 비밀번호를 만드는 메일이 갑니다. 구글 로그인도 그대로 쓸 수 있습니다.</p><div class="act"><button data-x="reset">비밀번호 메일 받기</button></div></section><section>${only ? '<h3>계정이 없을 때</h3><p>BLOCKING(blocking.web.app)에서 먼저 가입하세요.</p><div class="act"><button data-say>로그인이 안 되면 문제 보내기</button></div>' : '<h3>로그인하지 않을 때</h3><p>BLOCKING 도면에서 복사한 코드를 붙여넣습니다.</p><div class="act"><button data-x="code">코드로 불러오기</button></div>'}</section>`);
     const s = $('#q-step'), go = D.querySelector('.go'), re = D.querySelector('[data-x=reset]'), busy = v => { go.disabled = re.disabled = v; }; if (only) D.querySelector('[data-say]').onclick = () => complain(); else D.querySelector('[data-x=code]').onclick = planCode;
     D.querySelector('form').onsubmit = async e => { e.preventDefault(); busy(true); s.textContent = '로그인하는 중입니다…'; try { await cloud.login($('#q-mail').value, $('#q-pw').value); if (only) { delete D.dataset.hold; D.close(); toast('로그인했습니다.'); } else if (D.open && s.isConnected) planProjects(); else toast('BLOCKING에 로그인했습니다.'); } catch (x) { s.textContent = x.message; busy(false); } };
     re.onclick = async () => { const m = $('#q-mail'); if (!m.value.trim() || !m.checkValidity()) { s.textContent = '이메일 주소를 먼저 적으세요.'; return m.focus(); } busy(true); s.textContent = '메일을 보내는 중입니다…'; try { await cloud.reset(m.value); s.textContent = `가입된 주소라면 ${m.value.trim()}(으)로 메일이 갑니다. 메일에서 비밀번호를 만든 뒤 여기서 로그인하세요. 안 보이면 스팸함을 확인하세요.`; } catch (x) { s.textContent = x.message; } busy(false); s.scrollIntoView({ block: 'nearest' }); };
@@ -524,7 +536,7 @@
     planGet(s.name, () => cloud.plan(p, s), raw => { let q; try { q = Plan.from(raw); } catch (e) { $('#q-step').textContent = e.message; $('#q-step').insertAdjacentHTML('afterend', '<div class="act"><button data-x="back">다른 도면 고르기</button></div>'); D.querySelector('[data-x=back]').onclick = back; return; } pairPlan(q); }, () => planOpen(p, s, back));
   }
   function planCode() {
-    dialog(`<h2>코드로 불러오기</h2><p>BLOCKING 도면에서 <b>리모컨</b>을 눌러 복사한 코드를 붙여넣으세요. 배치도와 씬이 만들어지고, <b>지금 켜진 조명은 바뀌지 않습니다.</b></p><div class="f"><label for="q-plan">도면 코드</label><textarea id="q-plan" rows="6" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></div><div class="act"><button class="go" id="q-next">다음</button><button data-close>닫기</button></div>`);
+    dialog(`<h2>코드로 불러오기</h2><p>BLOCKING 도면에서 <b>리모컨</b>을 눌러 복사한 코드를 붙여넣으세요. 다음 화면에서 도면의 조명이 실제로 어느 조명인지 고릅니다.</p><div class="f"><label for="q-plan">도면 코드</label><textarea id="q-plan" rows="6" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></div><div class="act"><button class="go" id="q-next">다음</button><button data-close>닫기</button></div>`);
     $('#q-next').onclick = () => { try { pairPlan(Plan.read($('#q-plan').value)); } catch (e) { toast(e.message); } };
   }
   function pairPlan(p) {
@@ -534,7 +546,7 @@
       const vals = !$('#q-vals') || $('#q-vals').checked, m = {}; p.lights.forEach((q, i) => { const v = $('#q-m' + i).value; if (v) m[q.id] = v; });
       const s = $('.view:not([hidden])').getBoundingClientRect(), f = Plan.fit(p, s.width / Math.max(200, s.height - 60)), n = Object.keys(m).length, dull = p.lights.filter(q => m[q.id] && q.mode === 'hsi' && !E.light(m[q.id]).color).length;
       if (!run({ t: 'plan.load', plan: { ...f, lights: f.lights.map(q => ({ ...q, value: Plan.value(q) })) }, map: m, values: vals }, true)) return;
-      shape = ''; sel.clear(); pick = null; D.close(); go('plot'); fitPlot(); toast(`도면을 불러왔습니다. ${n ? vals ? `조명 ${n}대를 도면 값으로 바꿨습니다.${E.blackout ? ' 소등을 풀면 켜집니다.' : ''}` : '배치만 바꿨습니다.' : '연결한 조명이 없어 배치도만 만들었습니다.'}${dull ? ` 색을 낼 수 없는 ${dull}대는 흰빛으로 넣었습니다.` : ''}`, n && vals && ['되돌리기', () => undo()]);
+      shape = ''; sel.clear(); pick = null; D.close(); go('plot'); fitPlot(); toast(n ? vals ? `조명 ${n}대를 도면 값으로 바꿨습니다${E.blackout ? '. OFF를 풀면 켜집니다' : dull ? `. ${dull}대는 색이 없어 흰빛입니다` : ''}` : '도면 배치만 바꿨습니다' : '도면을 불러왔습니다. 연결한 조명은 없습니다', n && vals && ['되돌리기', () => undo()]);
     };
   }
   const today = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
@@ -567,6 +579,7 @@
   function sliders() {
     for (const k of ['int', 'cct', 'gm', 'hue', 'sat', 'speed']) { const e = $('#' + k); let base; e.addEventListener('input', () => { const first = active !== k; if (first) { active = k; base = ints(); } change(k, +e.value, first, base); }); e.addEventListener('change', () => { active = null; panel(); }); }
     $('#gm').style.setProperty('--t', 'linear-gradient(90deg,#d95fc4,#eee 50%,#5fcf6a)'); $('#hue').style.setProperty('--t', 'linear-gradient(90deg,red,#ff0,lime,cyan,blue,#f0f,red)');
+    $('#lit').onclick = e => { const b = e.target.closest('[data-lit]'); if (b) { sel = new Set([b.dataset.lit]); tab = null; draw(); } };
     $('#master').oninput = e => { active = 'master'; $('#master-o').value = e.target.value + '%'; run({ t: 'master', v: e.target.value }, true); paint(); fills(); }; $('#master').onchange = () => { active = null; draw(); };
   }
   const DO = {
