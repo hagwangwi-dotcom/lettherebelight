@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="30">
+<meta name="build" content="31">
 <title>촬영장 조명 리모컨</title>
 <meta name="claude:search" content="아이폰과 아이패드용 촬영장 조명 리모컨. 조명을 골라 밝기, 색온도, 컬러, 효과를 바꾸고, 배치도와 씬 큐, 테이크별 조명 기록, 회로 전력 계산을 한곳에서 쓴다. 어두운 화면에 조명이 실제 빛 색으로 켜진다. 라이팅 콘솔, lighting remote, light plot.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -159,7 +159,7 @@ nav button{background:none;border-radius:0;color:var(--dim);padding:6px 0;font-s
 
 /* 창 */
 dialog{background:var(--up);color:var(--ink);border:1px solid var(--line);border-radius:16px;width:min(540px,calc(100vw - 20px));max-height:min(88%,calc(100% - 40px));padding:24px;overflow-y:auto}dialog::backdrop{background:#000b;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-dialog button:not(.go,.list button,.dh button,#keys button){background:var(--btn)}dialog .list{margin:8px 0 0}
+dialog button:not(.go,.list button,.day button,.dh button,#keys button){background:var(--btn)}dialog .list{margin:8px 0 0}.day{margin:14px 0 0;padding:0;list-style:none}.day li{border-top:1px solid var(--line)}.day li>*{display:grid;grid-template-columns:52px 1fr;gap:2px 12px;width:100%;padding:12px 0;text-align:left;font-size:15px;line-height:1.4}dialog .day li>button{min-height:56px;border-radius:0;background:none;white-space:normal;align-content:center}.day time{color:var(--dim);font-variant-numeric:tabular-nums}.day b{font-weight:600;color:var(--ink)}.day b em{font-style:normal;font-size:13px;font-weight:600;margin-left:8px;color:#000;background:var(--on);border-radius:5px;padding:1px 6px}.day b i{font-style:normal;font-size:13px;font-weight:400;margin-left:8px;color:var(--dim)}.day span{grid-column:2;color:var(--dim)}.day .x b{font-weight:400}
 dialog .step{display:grid;grid-template-columns:60px 1fr 60px;gap:8px;margin-top:18px}dialog .step input{text-align:center;font-size:34px;font-weight:300;min-height:64px}dialog .step button{font-size:24px;padding:0}
 dialog h2[tabindex]{outline:none}dialog h2{font-size:20px;letter-spacing:-.025em}.dh{position:sticky;top:-24px;z-index:2;display:flex;align-items:center;margin:-24px -24px 4px;padding:14px 12px 8px 24px;min-height:66px;background:var(--up)}.dh h2{flex:1;margin:0}.dh button{flex:none;width:44px;padding:0;display:grid;place-items:center;background:none;color:var(--dim)}
 /* 앱 안의 키보드 */
@@ -220,6 +220,6 @@ details{border-top:1px solid var(--line)}.act+details{margin-top:16px}details:la
 <nav id="nav" aria-label="화면"></nav>
 
 <dialog id="dlg"></dialog><div id="shield" hidden><strong>화면이 잠겨 있습니다</strong><button>길게 눌러<br>풀기</button></div><div id="care" role="alertdialog" aria-labelledby="care-t" popover="manual"><strong id="care-t">연결이 끊기나요?</strong><p></p><div class="act"><button class="go" data-do="care">해결 방법</button><button data-do="uncare">닫기</button></div></div><div id="heat" role="alertdialog" aria-labelledby="heat-t" popover="manual"><strong id="heat-t">조명이 뜨거울 수 있습니다</strong><p></p><div class="act"><button class="go" data-do="unheat">확인</button><button data-do="heat">주의할 점</button></div></div><div id="toast" role="alert" popover="manual"></div>
-<script src="crypto.js"></script><script src="mesh.js"></script><script src="brands.js"></script><script src="engine.js"></script><script src="plan.js"></script><script src="cloud.js"></script><script src="sim.js"></script><script src="hub.js"></script><script src="bridge.js"></script><script src="care.js"></script><script src="report.js"></script><script src="room.js"></script><script src="keys.js"></script><script src="ui.js"></script>
+<script src="crypto.js"></script><script src="mesh.js"></script><script src="brands.js"></script><script src="engine.js"></script><script src="plan.js"></script><script src="cloud.js"></script><script src="days.js"></script><script src="sim.js"></script><script src="hub.js"></script><script src="bridge.js"></script><script src="care.js"></script><script src="report.js"></script><script src="room.js"></script><script src="keys.js"></script><script src="ui.js"></script>
 </body>
 </html>

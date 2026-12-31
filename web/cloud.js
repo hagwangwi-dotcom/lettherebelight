@@ -74,6 +74,8 @@
       const all = (await this.list(`projects/${encodeURIComponent(p.id)}/scenes`, ['name', 'info', 'order', 'loc', 'locName', 'del'])).sort(by(s => +s.order || 0)), own = all.filter(s => !s.loc && !s.del), key = v => String(v || '').trim().toLowerCase();
       return (p.type === 'plan' ? own.slice(0, 1) : own).map(s => { const i = s.info && typeof s.info === 'object' ? s.info : {}, base = key(i.loc) && all.find(q => q.loc && key(q.locName) === key(i.loc)); return { id: s.id, name: str(s.name) || 'Scene', no: String(i.no || ''), loc: str(i.loc), base: base ? base.id : null }; });
     }
+    // 최종 저장한 일촬표. 작성 중인 것(sched)은 읽지 않습니다. 정리는 days.js의 read가 합니다.
+    days(p) { return this.list(`projects/${encodeURIComponent(p.id)}/finalsched`, ['d']); }
     async plan(p, s) {
       const get = id => Promise.all(['items', 'walls'].map(k => this.list(`projects/${encodeURIComponent(p.id)}/scenes/${encodeURIComponent(id)}/${k}`))), [[items, walls], [bi, bw]] = await Promise.all([get(s.id), s.base ? get(s.base).catch(() => [[], []]) : [[], []]]);
       return { project: p, scene: s, items: items.concat(bi.map(i => ({ ...i, id: 'b~' + i.id }))), walls: walls.concat(bw) };
