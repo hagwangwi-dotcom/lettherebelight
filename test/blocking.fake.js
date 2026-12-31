@@ -9,7 +9,7 @@ module.exports = () => {
     'projects/p1/scenes/s1/walls': [['w1', { x1: 0, y1: 0, x2: 420, y2: 0 }], ['w2', { x1: 420, y1: 0, x2: 420, y2: 320, th: 12 }], ['w3', { x1: 420, y1: 320, x2: 0, y2: 320 }], ['w4', { x1: 0, y1: 320, x2: 0, y2: 0 }]], 'projects/p1/scenes/lo/items': [['t1', { type: 'sofa', x: 260, y: 200, label: '소파' }], ['f1', { type: 'floor', x: 210, y: 160, ln: 420, wd: 320, z: -5 }], ['d1', { type: 'door', x: 60, y: 320 }], ['n1', { type: 'win', x: 300, y: 0, ln: 90 }], ['h1', { type: 'chair', x: 330, y: 200, rot: 90, s: 1.5, fx: -1 }], ['m1', { type: 'dolly', x: 120, y: 280, path: [{ x: 120, y: 280 }, { x: 330, y: 280 }] }]], 'projects/p1/scenes/lo/walls': [],
     'projects/p1/scenes/s2/items': [['x1', { type: 'chair', x: 1, y: 1 }]], 'projects/p1/scenes/s2/walls': [], 'projects/p2/scenes': [['q1', { name: '도면', order: 1 }], ['q2', { name: '둘', order: 2 }]], 'projects/p2/scenes/q1/items': [['l9', { type: 'light', x: 5, y: 5, label: 'Key' }]], 'projects/p2/scenes/q1/walls': []
   };
-  const s = { log: [], down: false, id: 1, refresh: 'r1', expire() { s.id++; }, revoke() { s.id++; s.refresh = 'gone'; } }, err = (status, message, st) => [status, { error: { code: status, message, status: st } }];
+  const s = { log: [], down: false, id: 1, refresh: 'REFRESH-secret-1', expire() { s.id++; }, revoke() { s.id++; s.refresh = 'gone'; } }, err = (status, message, st) => [status, { error: { code: status, message, status: st } }];
   s.answer = (url, method, headers, body) => {
     s.log.push({ url, method });
     if (s.nopw && /accounts:/.test(url) && !/sendOobCode/.test(url)) return err(400, 'PASSWORD_LOGIN_DISABLED'); if (/resetPassword/.test(url)) return err(400, 'INVALID_OOB_CODE');

@@ -30,7 +30,7 @@ npm test
 ## 빌드가 만드는 파일
 
 - `LightRemote.swiftpm/WebContent.swift`, `web/version.json`, `web/index.html`의 `<meta name="build">` 숫자는 `build.py`가 쓴다. 직접 고치지 않는다.
-- `web/` 내용이 바뀌면 빌드가 버전 번호를 올린다. 위 세 파일을 고친 코드와 함께 커밋한다. 빠지면 Actions의 `git diff --exit-code`에서 배포가 멈춘다.
+- `web/` 내용이 바뀌면 빌드가 버전 번호를 올린다. 번호는 정수이고 화면에는 10으로 나눠 보인다(`ui.js`의 `ver`, 29 → 2.9). 앱과 `sw.js`가 번호를 비교하므로 저장하는 값은 정수로 둔다. 사용자와 이야기할 때는 화면의 숫자를 쓴다. 위 세 파일을 고친 코드와 함께 커밋한다. 빠지면 Actions의 `git diff --exit-code`에서 배포가 멈춘다.
 - `web/app.html`, `web/app.json`, `test/app.html`은 git에 넣지 않는 결과물이다. 아이패드 앱은 배포된 `app.json`과 `app.html`을 받아 간다.
 - `web/`에 스크립트를 새로 만들면 `index.html`의 `<script>`(의존 순서대로)와 `sw.js`의 `FILES`에 모두 넣는다.
 
