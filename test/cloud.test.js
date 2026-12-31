@@ -19,6 +19,7 @@ let n = 0; const ok = (m, c) => { assert(c, m); n++; }, no = async (m, f, re) =>
   s.down = true; await no('인터넷이 없으면 안내', () => c2.projects(), /인터넷 연결/); ok('인터넷이 없어도 로그아웃하지 않음', !!c2.user); s.down = false;
   s.revoke(); let out; await c2.projects().catch(e => { out = e; }); ok('비밀번호를 바꾸면 다시 로그인', out && out.out && /다시 로그인/.test(out.message) && !c2.user);
   for (const bad of [null, {}, { uid: 1, email: 'a', refresh: 'b' }, 'x']) { c2.restore(bad); ok('이상한 저장 값은 무시', c2.user === null); }
+  { const k = s.log.length; s.nopw = true; await no('이메일 로그인이 꺼져 있으면 로그인에서 알림', () => c.login('a@b.co', 'right'), /꺼져 있습니다/); await no('메일을 보내기 전에 알림', () => c.reset('a@b.co'), /꺼져 있습니다/); ok('쓸 수 없는 메일은 보내지 않음', !s.log.slice(k).some(r => /sendOobCode/.test(r.url))); s.nopw = false; await c.reset('a@b.co'); ok('켜져 있으면 메일을 보냄', /sendOobCode/.test(s.log.at(-1).url)); }
   await c.reset('none@b.co'); ok('없는 주소인지 알려 주지 않음', true); c.logout(); ok('로그아웃하면 지움', c.save() === null);
   console.log(`BLOCKING 로그인 ${n}개 통과`);
 })().catch(e => { console.error('FAIL', e.message); process.exit(1); });

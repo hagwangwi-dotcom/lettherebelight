@@ -13,7 +13,8 @@
 
   // ── 웹 블루투스: 주변을 마음대로 찾을 수 없고, 사용자가 창에서 고른 조명에만 연결할 수 있습니다 ──
   function webBluetooth(api) {
-    const devs = new Map(), open = new Map(), S = [0x1827, 0x1828, 0xfff0], short = u => String(u).toLowerCase().replace(/^0000([0-9a-f]{4})-0000-1000-8000-00805f9b34fb$/, '$1'), KNOWN = 'light-remote-devices';
+    // Bluefy는 숫자로 쓴 서비스 번호를 읽지 못한다고 알려져 있어 전체 주소로 적습니다.
+    const devs = new Map(), open = new Map(), full = c => `0000${c}-0000-1000-8000-00805f9b34fb`, S = ['1827', '1828', 'fff0'].map(full), short = u => String(u).toLowerCase().replace(/^0000([0-9a-f]{4})-0000-1000-8000-00805f9b34fb$/, '$1'), KNOWN = 'light-remote-devices';
     const fire = (e, d) => root.LRNative.event(e, d), limit = (p, ms, m) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(m)), ms))]);
     let known = {}; try { known = JSON.parse(localStorage.getItem(KNOWN)) || {}; } catch {}
     const keep = () => { try { localStorage.setItem(KNOWN, JSON.stringify(known)); } catch {} };
@@ -25,7 +26,10 @@
       on(e, f) { const off = on(e, f); if (e === 'state') Promise.resolve(api.getAvailability ? api.getAvailability() : true).then(v => f(v ? 'on' : 'off'), () => f('on')); return off; },
       scan() {},
       // 새 조명 고르기(등록 전) 또는 등록된 조명 고르기(연결). 브라우저가 서비스로 가려내지 못하는 경우가 있어 all이면 주변 기기를 모두 보여 줍니다.
-      async pick(kind, all) { const s = kind === 'new' ? 0x1827 : 0x1828, d = add(await api.requestDevice(all ? { acceptAllDevices: true, optionalServices: S } : { filters: [{ services: [s] }, { services: [`0000${s.toString(16)}-0000-1000-8000-00805f9b34fb`] }], optionalServices: S })); if (kind === 'new') { fresh = { id: d.id, name: d.name || '', rssi: -50, services: ['1827'], data: {} }; fire('adv', fresh); } return d.id; },
+      async pick(kind, all) {
+        let d; try { d = await api.requestDevice(all ? { acceptAllDevices: true, optionalServices: S } : { filters: [{ services: [full(kind === 'new' ? '1827' : '1828')] }], optionalServices: S }); if (!d) throw 0; }
+        catch (e) { if (e && e.message) throw e; throw Object.assign(new Error('기기를 고르지 못했습니다.'), { name: 'NotFoundError', raw: String(e) }); } // Bluefy는 목록이 그냥 닫히면 오류 대신 숫자만 돌려줍니다
+        add(d); if (kind === 'new') { fresh = { id: d.id, name: d.name || '', rssi: -50, services: ['1827'], data: {} }; fire('adv', fresh); } return d.id; },
       known: brand => (known[brand] || []).filter(id => devs.has(id)),
       remember(brand, id) { if (fresh && fresh.id === id) fresh = null; known[brand] = [id, ...(known[brand] || []).filter(x => x !== id)].slice(0, 20); keep(); },
       forget(brand, id) { known[brand] = (known[brand] || []).filter(x => x !== id); keep(); },

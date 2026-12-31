@@ -12,6 +12,7 @@ module.exports = () => {
   const s = { log: [], down: false, id: 1, refresh: 'r1', expire() { s.id++; }, revoke() { s.id++; s.refresh = 'gone'; } }, err = (status, message, st) => [status, { error: { code: status, message, status: st } }];
   s.answer = (url, method, headers, body) => {
     s.log.push({ url, method });
+    if (s.nopw && /accounts:/.test(url) && !/sendOobCode/.test(url)) return err(400, 'PASSWORD_LOGIN_DISABLED'); if (/resetPassword/.test(url)) return err(400, 'INVALID_OOB_CODE');
     if (/signInWithPassword/.test(url)) { const b = JSON.parse(body); return b.password === 'right' ? [200, { localId: 'u1', email: b.email, idToken: 'id' + s.id, refreshToken: s.refresh, expiresIn: '3600' }] : err(400, 'INVALID_LOGIN_CREDENTIALS'); }
     if (/sendOobCode/.test(url)) return JSON.parse(body).email.startsWith('none') ? err(400, 'EMAIL_NOT_FOUND') : [200, { email: 'x' }];
     if (/\/token/.test(url)) return new URLSearchParams(body).get('refresh_token') === s.refresh ? [200, { id_token: 'id' + s.id, refresh_token: s.refresh, expires_in: '3600' }] : err(400, 'INVALID_REFRESH_TOKEN');
