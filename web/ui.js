@@ -567,7 +567,7 @@
       const vals = !$('#q-vals') || $('#q-vals').checked, m = {}; p.lights.forEach((q, i) => { const v = $('#q-m' + i).value; if (v) m[q.id] = v; });
       const s = $('.view:not([hidden])').getBoundingClientRect(), f = Plan.fit(p, s.width / Math.max(200, s.height - 60)), n = Object.keys(m).length, dull = p.lights.filter(q => m[q.id] && q.mode === 'hsi' && !E.light(m[q.id]).color).length, off = rest && rest.checked && !rest.disabled, used = Object.values(m), dark = off ? E.lights.filter(l => !used.includes(l.id) && E.values[l.id].on).length : 0;
       if (!run({ t: 'plan.load', plan: { ...f, lights: f.lights.map(q => ({ ...q, value: Plan.value(q) })) }, map: m, values: vals, rest: off, ref, work, names: Object.fromEntries(p.lights.filter(q => m[q.id]).map(q => [Plan.key(q.name), m[q.id]])) }, true)) return;
-      shape = ''; sel.clear(); pick = null; D.close(); go('plot'); fitPlot(); toast(n ? vals ? `조명 ${n}대를 도면 값으로 바꿨습니다${dark ? `. 나머지 ${dark}대는 껐습니다` : ''}${E.blackout ? '. OFF를 풀면 켜집니다' : dull ? `. ${dull}대는 색이 없어 흰빛입니다` : ''}` : '도면 배치만 바꿨습니다' : '도면을 불러왔습니다. 연결한 조명은 없습니다', n && vals && ['되돌리기', () => undo()]);
+      shape = ''; sel.clear(); pick = null; D.close(); go('plot'); fitPlot(); toast(n ? vals ? `조명 ${n}대를 도면 값으로 ${dark ? `바꾸고 ${dark}대는 껐습니다` : '바꿨습니다'}${E.blackout ? '. OFF를 풀면 켜집니다' : dull ? `. ${dull}대는 색이 없어 흰빛입니다` : ''}` : '도면 배치만 바꿨습니다' : '도면을 불러왔습니다. 연결한 조명은 없습니다', n && vals && ['되돌리기', () => undo()]);
     };
   }
   const today = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
