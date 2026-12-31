@@ -37,6 +37,7 @@
     for (const b of $$('#nav button')) b.dataset.v === (view === 'plot' ? 'lights' : view) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
     for (const v of $$('.view')) v.hidden = v.id !== 'v-' + view;
     ({ lights: drawLights, plot: drawPlot, scenes: drawScenes, log: drawLog, tools: drawTools })[view](); paint(); panel(); links();
+    if (view === 'plot') { zoom(Z.k, 0, 0); beams(); } // 아래 조절판이 바뀌면 배치도 높이도 바뀌므로 정해진 뒤 다시 맞춥니다. 안 그러면 조명 표시가 열자마자 밀립니다
   }
   function drawLights() {
     const key = JSON.stringify([E.lights.map(l => [l.id, l.name]), E.p.groups, E.cur, many]); if (key === shape) return; shape = key;
