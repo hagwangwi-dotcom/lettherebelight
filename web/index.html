@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="build" content="25">
+<meta name="build" content="26">
 <title>촬영장 조명 리모컨</title>
 <meta name="claude:search" content="아이폰과 아이패드용 촬영장 조명 리모컨. 조명을 골라 밝기, 색온도, 컬러, 효과를 바꾸고, 배치도와 씬 큐, 테이크별 조명 기록, 회로 전력 계산을 한곳에서 쓴다. 어두운 화면에 조명이 실제 빛 색으로 켜진다. 라이팅 콘솔, lighting remote, light plot.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -154,9 +154,15 @@ nav button{background:none;border-radius:0;color:var(--dim);padding:6px 0;font-s
 
 /* 창 */
 dialog{background:var(--up);color:var(--ink);border:1px solid var(--line);border-radius:16px;width:min(540px,calc(100vw - 20px));max-height:min(88%,calc(100% - 40px));padding:24px;overflow-y:auto}dialog::backdrop{background:#000b;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-dialog button:not(.go,.list button,.dh button){background:var(--btn)}dialog .list{margin:8px 0 0}
+dialog button:not(.go,.list button,.dh button,#keys button){background:var(--btn)}dialog .list{margin:8px 0 0}
 dialog .step{display:grid;grid-template-columns:60px 1fr 60px;gap:8px;margin-top:18px}dialog .step input{text-align:center;font-size:34px;font-weight:300;min-height:64px}dialog .step button{font-size:24px;padding:0}
 dialog h2{font-size:20px;letter-spacing:-.025em}.dh{position:sticky;top:-24px;z-index:2;display:flex;align-items:center;margin:-24px -24px 4px;padding:14px 12px 8px 24px;min-height:66px;background:var(--up)}.dh h2{flex:1;margin:0}.dh button{flex:none;width:44px;padding:0;display:grid;place-items:center;background:none;color:var(--dim)}
+/* 앱 안의 키보드 */
+#keys{position:fixed;inset:auto 0 0;width:100%;max-width:none;margin:0;border:0;border-top:1px solid var(--line);background:#17181b;color:var(--ink);padding:8px max(6px,calc((100vw - 900px)/2)) calc(8px + env(safe-area-inset-bottom));touch-action:none;user-select:none;-webkit-user-select:none}#keys>div{display:flex;justify-content:center;gap:6px;margin-top:7px}#keys>div:first-child{margin-top:0}
+#keys button{flex:1 1 0;min-width:0;max-width:10%;min-height:46px;padding:0;font-size:20px;font-weight:400;letter-spacing:0;border-radius:8px;background:#3a3c42;color:var(--ink);display:grid;place-items:center;touch-action:none;transition:none}#keys button:active{opacity:1;background:#5b5e66}#keys .fn{flex-grow:1.4;max-width:none;font-size:15px;background:#26282c}#keys .go{flex-grow:1.8;max-width:none;font-size:16px;font-weight:600;background:var(--on);color:#000}#keys .sp{flex-grow:4;max-width:none}#keys [aria-pressed=true]{background:var(--on);color:#000}#keys [data-lock]{box-shadow:inset 0 -4px #d08a2c}
+#keys svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}#keys.num{padding-inline:max(6px,calc((100vw - 420px)/2))}#keys.num button{max-width:none;flex-grow:1}
+html.kb dialog{max-height:calc(100% - var(--kb) - 24px);margin-bottom:calc(var(--kb) + 12px)}html.kb body{padding-bottom:var(--kb)}html.kb :is(#nav,#idle,#panel){display:none}
+@media (min-width:700px){#keys button{min-height:54px}}@media (max-width:500px){#keys>div{gap:5px}#keys .fn{font-size:13px}#keys .go{flex-grow:1.5;font-size:15px}#keys .sp{flex-grow:3}}@media (max-height:500px){#keys button{min-height:34px;font-size:17px}#keys>div{margin-top:4px}}
 dialog h3{margin:26px 0 10px}dialog .circ h3{margin:0}dialog p{margin:10px 0;color:var(--dim);font-size:15px}dialog p b{color:var(--ink)}
 .f{display:grid;gap:6px;margin:16px 0;font-size:13px;color:var(--dim)}.f>input,.f>select,.f>textarea{color:var(--ink);font-size:16px}.file{width:100%;min-height:48px;overflow:hidden;text-overflow:ellipsis}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .act{display:flex;gap:8px;flex-wrap:wrap;margin-top:22px}.act .go{flex:1 0 auto}.act.pair button{flex:1 0 0;min-width:fit-content}dialog section{margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}dialog section h3{margin:0 0 6px;font-size:15px;font-weight:600;color:var(--ink)}dialog section p{margin:0}dialog section .act{margin-top:12px}.gone{margin-top:18px}.gone+.act{margin-top:12px}.act.foot{position:sticky;bottom:-24px;margin:12px -24px -24px;padding:10px 24px 24px;background:var(--up)}.act.foot::before{content:"";position:absolute;inset:-16px 0 auto;height:16px;background:linear-gradient(transparent,var(--up));pointer-events:none}.act.top{margin:4px 0 16px}.ck{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px}.ck input{margin:0;width:24px;min-height:24px;flex:none;accent-color:var(--on)}
@@ -208,6 +214,6 @@ details{border-top:1px solid var(--line)}details:last-of-type{border-bottom:1px 
 <nav id="nav" aria-label="화면"></nav>
 
 <dialog id="dlg"></dialog><div id="shield" hidden><strong>화면이 잠겨 있습니다</strong><button>길게 눌러<br>풀기</button></div><div id="care" role="alertdialog" aria-labelledby="care-t" popover="manual"><strong id="care-t">연결이 끊기나요?</strong><p></p><div class="act"><button class="go" data-do="care">해결 방법</button><button data-do="uncare">닫기</button></div></div><div id="toast" role="alert" popover="manual"></div>
-<script src="crypto.js"></script><script src="mesh.js"></script><script src="brands.js"></script><script src="engine.js"></script><script src="plan.js"></script><script src="cloud.js"></script><script src="sim.js"></script><script src="hub.js"></script><script src="bridge.js"></script><script src="care.js"></script><script src="room.js"></script><script src="ui.js"></script>
+<script src="crypto.js"></script><script src="mesh.js"></script><script src="brands.js"></script><script src="engine.js"></script><script src="plan.js"></script><script src="cloud.js"></script><script src="sim.js"></script><script src="hub.js"></script><script src="bridge.js"></script><script src="care.js"></script><script src="room.js"></script><script src="keys.js"></script><script src="ui.js"></script>
 </body>
 </html>

@@ -598,6 +598,8 @@
   }
   $('#undo').innerHTML = ic('undo'); $('#zoom [data-z="-1"]').innerHTML = ic('zout'); $('#zoom [data-z="1"]').innerHTML = ic('zin'); $('#map').innerHTML = ic('plot'); $('#etc').innerHTML = ic('more'); $('#pwr').innerHTML = ic('power'); $('#clear').innerHTML = ic('x'); $('#nav').innerHTML = [['lights', '조명'], ['scenes', '씬'], ['log', '기록'], ['tools', '더보기']].map(([k, n]) => `<button data-v="${k}">${ic(k === 'tools' ? 'more' : k)}<span>${n}</span></button>`).join('');
   if (innerHeight < 700 && innerWidth < 820) $('#panel').classList.add('mini');
+  // 앱에서만: 아이패드 키보드가 뜨지 않으면 앱의 키보드를 띄웁니다.
+  if (BR.native) LRKeys({ tap: () => BR.haptic() });
   sliders(); keys(); clicks(); plotEvents(); addEventListener('resize', () => E && (panel(), paint())); for (const v of ['pagehide', 'visibilitychange']) addEventListener(v, () => { if (dirty) store(); }); BR.on('update', heard); document.addEventListener('visibilitychange', lookout); setInterval(lookout, 60000); BR.on('background', () => { if (dirty) store(); });
   BR.load().then(s => { cloud.restore(s && s.account); return start(s || (BR.real ? null : sample())); }).then(() => { if (!BR.real && E.light('n1')) { sel = new Set(['n1', 'n2'].filter(i => E.light(i))); draw(); } BR.ready(); setTimeout(lookout, 3000); }).catch(e => {
     // 저장 내용을 읽지 못했을 때 빈 상태로 시작하면 조명 키를 덮어쓰므로 멈추고 알립니다.

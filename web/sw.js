@@ -1,5 +1,5 @@
 // 새 버전을 먼저 받고, 인터넷이 없으면 저장해 둔 화면을 엽니다.
-const NAME = 'light-remote', FILES = ['./', 'crypto.js', 'mesh.js', 'brands.js', 'engine.js', 'plan.js', 'cloud.js', 'sim.js', 'hub.js', 'bridge.js', 'care.js', 'room.js', 'ui.js'];
+const NAME = 'light-remote', FILES = ['./', 'crypto.js', 'mesh.js', 'brands.js', 'engine.js', 'plan.js', 'cloud.js', 'sim.js', 'hub.js', 'bridge.js', 'care.js', 'room.js', 'keys.js', 'ui.js'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

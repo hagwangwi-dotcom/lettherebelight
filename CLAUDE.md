@@ -20,7 +20,7 @@ npm ci
 npm test
 ```
 
-- 고친 뒤에는 `npm test`로 확인한다. 묶기부터 하고 암호, 메시, 허브, 촬영일 시뮬레이션, 기종, 도면과 BLOCKING 로그인, 연결 끊김 알림, 편의 기능, 화면, iOS 연결부, 웹 블루투스 시험을 차례로 돌린다. 6분쯤 걸린다.
+- 고친 뒤에는 `npm test`로 확인한다. 묶기부터 하고 암호, 메시, 허브, 촬영일 시뮬레이션, 기종, 도면과 BLOCKING 로그인, 연결 끊김 알림, 편의 기능, 화면, iOS 연결부, 웹 블루투스, 앱 키보드 시험을 차례로 돌린다. 6분쯤 걸린다.
 - 클라우드에서 브라우저를 찾지 못해 화면 시험이 중단되면 설치된 것을 지정한다: `CHROME=/opt/pw-browsers/chromium npm test`. 중단된 시험은 통과가 아니다.
 - 하나만 돌릴 때도 `npm run build`를 먼저 한다. `native.test.js`는 묶인 결과물을 시험한다.
 - `npm test`에 없는 것: `test/soak.test.js`(75초 넘는 무작위 조작), `test/update/main.swift`(자동 업데이트 판단. 실행법은 파일 첫머리), iOS 빌드. 뒤의 둘은 main에 올라간 뒤 GitHub Actions가 돌린다. Swift를 고쳤는데 여기서 빌드하지 못했으면 그렇게 알린다.
@@ -48,6 +48,7 @@ npm test
 | `web/care.js` | 연결이 끊긴 모습을 가려내고 언제 알릴지 정함. 화면과 통신을 모른다. 스스로 다시 붙는 짧은 끊김은 알리지 않는다. 문구와 해결 방법은 `ui.js`의 `careCase` |
 | `web/sim.js` | 가상 조명. 시험과 미리보기에 쓴다 |
 | `web/room.js` | 불러온 벽과 가구를 배치도 바닥에 그림. 조작은 받지 않는다 |
+| `web/keys.js` | 앱 안의 키보드. 아이패드 키보드가 뜨지 않을 때만 앱에서 나온다(Swift Playgrounds 4.7과 iPadOS 27의 문제). 한글 조합 `LRHangul`은 Node에서도 돌아간다 |
 | `web/ui.js`, `web/index.html` | 화면 |
 | `Native.swift` | 블루투스, 저장, 공유, 화면 업데이트 받기 |
 | `UpdateStore.swift` | 어느 화면 버전을 쓸지 판단. 열리지 않으면 이전 버전으로 돌아간다 |
